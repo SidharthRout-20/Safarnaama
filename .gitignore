@@ -1,0 +1,30 @@
+# Secrets: only the examples are kept
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local data (SQLite stores, the evaluation's map cache)
+api/data/
+
+# Web
+web/node_modules/
+web/dist/
+coverage/
+*.log
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

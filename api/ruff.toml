@@ -1,6 +1,6 @@
 line-length = 120
 target-version = "py312"
-src = ["src", "../../../packages/py-core/src"]
+src = ["src", "../core/py-core/src"]
 
 [lint]
 select = ["E", "F", "I", "B", "UP", "S", "ASYNC"]

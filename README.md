@@ -8,10 +8,10 @@ real places, weather and routes, book through the providers, and keep bookings, 
 
 | | |
 | --- | --- |
-| **Status** | Live inside the portfolio (`/safarnaama`): trips saved in Postgres, optional sign-in, plan quality measured on 30 recorded trips. Being moved to its own repository and deployment. |
+| **Status** | Live inside [my portfolio](https://ai-full-stack-developer-portfolio-p-ruby.vercel.app/safarnaama) (`/safarnaama`): trips saved in Postgres, optional sign-in, plan quality measured on 30 recorded trips. This repository is its own home, with its full history; the portfolio's deployment still builds from its copy until it switches to a pinned version of this one. |
 | **API** | [`api/`](api): FastAPI, Python package `safarnama` |
 | **Web** | [`web/`](web): React 19 + Vite, package `@safarnama/web` |
-| **Builds on** | [`packages/py-core`](../../packages/py-core) (`appcore`) and [`packages/web-core`](../../packages/web-core) (`@appcore/web`) |
+| **Builds on** | the shared core in [`core/`](core), a pinned git submodule of [BackendCodeHub](https://github.com/SidharthRout-20/BackendCodeHub): `core/py-core` (`appcore`) and `core/web-core` (`@appcore/web`) |
 
 ## What it does
 
@@ -39,7 +39,8 @@ page shows the cost per trip.
 ## Layout
 
 ```
-products/safarnama/
+safarnaama/
+├── core/              # the shared core (BackendCodeHub, git submodule, pinned)
 ├── api/
 │   ├── src/safarnama/
 │   │   ├── api.py         # HTTP routes (/api/trips) and access control (owner token, share links)
@@ -67,17 +68,20 @@ products/safarnama/
 
 ## Run it locally
 
-API (from `products/safarnama/api`, Python 3.12):
+Clone with the shared core: `git clone --recurse-submodules https://github.com/SidharthRout-20/Safarnaama.git`
+(or `git submodule update --init` after a plain clone).
+
+API (from `api/`, Python 3.12):
 
 ```bash
 python -m venv .venv && .venv/Scripts/activate        # macOS/Linux: source .venv/bin/activate
-pip install -r requirements-dev.txt                   # installs packages/py-core and this package in place
+pip install -r requirements-dev.txt                   # installs core/py-core and this package in place
 cp .env.example .env                                  # add GROQ_API_KEY for planning (free: console.groq.com)
 uvicorn safarnama.main:create_app --factory --reload --port 8100
 pytest && ruff check . && ruff format --check .
 ```
 
-Web (from `products/safarnama/web`, Node 22.12+):
+Web (from `web/`, Node 22.12+):
 
 ```bash
 npm install

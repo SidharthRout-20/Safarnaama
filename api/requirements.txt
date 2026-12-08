@@ -1,4 +1,4 @@
-# Safarnama API (standalone deployment). The shared core comes from this monorepo: packages/py-core.
+# Safarnama API (standalone deployment). The shared core comes from core/py-core (a pinned submodule).
 # Versions match backend/requirements.txt.
 fastapi==0.162.2
 uvicorn[standard]==0.54.0
