@@ -255,6 +255,11 @@ class ReplanIn(In):
     days: list[int] | None = Field(None, max_length=14)
 
 
+class ExtendIn(In):
+    days: int = Field(1, ge=1, le=3)
+    ask: str | None = Field(None, max_length=200)  # what the new days are for ("New Year's Eve party in North Goa")
+
+
 class StopIn(In):
     name: str = Field(min_length=1, max_length=120)
     lat: float | None = Field(None, ge=-90, le=90)
@@ -519,6 +524,15 @@ async def add_destination(request: Request, trip_id: str, body: DestinationIn, s
 async def replan(request: Request, trip_id: str, body: ReplanIn, svc: Trips, w: Caller) -> dict[str, Any]:
     trip, _ = access(svc, trip_id, w, "owner")
     out = await _guard(svc.replan(trip, normalize(body.event), body.days))
+    return {**out, "trip": svc.view(out["trip"], "owner")}
+
+
+@router.post("/{trip_id}/extend")
+@limiter.limit(rate_limit_value)
+async def extend(request: Request, trip_id: str, body: ExtendIn, svc: Trips, w: Caller) -> dict[str, Any]:
+    """Add days at the end of the trip and plan them (one model call), e.g. for a date the request named."""
+    trip, _ = access(svc, trip_id, w, "owner")
+    out = await _guard(svc.extend(trip, body.days, normalize(body.ask) if body.ask else None))
     return {**out, "trip": svc.view(out["trip"], "owner")}
 
 

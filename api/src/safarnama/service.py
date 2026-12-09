@@ -33,7 +33,7 @@ from pydantic import Field, field_validator, model_validator
 from appcore.ai import Lenient, ask_json
 from appcore.docstore import DocStore, new_id
 from appcore.llm.router import CALL_TAGS
-from safarnama import alerts, stops, travel
+from safarnama import alerts, stops, travel, when
 from safarnama import logic as trip_logic
 from safarnama.capacity import Capacity
 from safarnama.ecosystem import TripEcosystem
@@ -359,6 +359,9 @@ Rules:
 - An excursion far out of town (an hour or more each way, e.g. river rafting, a distant viewpoint) needs most of a
   day: don't squeeze it into an afternoon after city sights.
 - Keep it compact: at most 6 stops a day and notes under 140 characters.
+- Plan and mention only what happens on the trip's dates. A request for a date the trip doesn't cover (listed under
+  NOT ON THESE DATES) is never planned, promised or suggested in the title, summary, tips or notes: the traveller is
+  offered an extra day for it separately.
 Reply with ONE JSON object:
 {"title": str, "summary": str, "tips": [str],
  "days": [{"day": 1, "theme": str, "activities": [{"time": "HH:MM", "name": str, "place_query": str
@@ -1058,6 +1061,8 @@ class TripService(TripEcosystem, GuideMixin):
                                          for d in destinations))  # fmt: skip
 
         dates = day_dates(req.start_date, req.days)
+        # Dates the request names that these days don't cover ("a party on the 31st" on a trip ending the 30th)
+        outside = when.outside_dates(prompt, req.start_date, req.days)
         dest_for_day = {n: d for d in destinations for n in range(d["start_day"], d["end_day"] + 1)}
         weather_at: str | None = None  # when the forecast was fetched: the UI shows it, never "live"
         forecasts: dict[str, dict[str, dict[str, Any]]] = {}
@@ -1087,7 +1092,9 @@ class TripService(TripEcosystem, GuideMixin):
             f"Destination: {route_text}\nDays: {req.days}\nStart: {req.start_date or 'flexible'}\n"
             f"Interests: {', '.join(req.interests) or 'general sightseeing'}\nPace: {req.pace}\nTravellers: {req.travellers or 'n/a'}\n"
             f"Weather: {'; '.join(known) or 'unknown'}\n"
-            f"Dates: {'; '.join(f'Day {i + 1} = {d} ({dt.date.fromisoformat(d).strftime("%A")})' for i, d in enumerate(dates) if d) or 'flexible'}\n\n"
+            f"Dates: {'; '.join(f'Day {i + 1} = {d} ({dt.date.fromisoformat(d).strftime("%A")})' for i, d in enumerate(dates) if d) or 'flexible'}\n"
+            + (f"NOT ON THESE DATES: {'; '.join(f'{o["said"]} ({o["date"]})' for o in outside)}\n" if outside else "")
+            + "\n"
             + (
                 f"Budget: {currency or ''} {budget:,.0f} for the whole trip, about {currency or ''} "
                 f"{budget / max(1, req.days) / max(1, travellers or 1):,.0f} a person a day including "
@@ -1136,7 +1143,7 @@ class TripService(TripEcosystem, GuideMixin):
             "trips",
             {"id": trip_id, "request": req.model_dump(mode="json"), "prompt": prompt, "title": plan.title, "summary": plan.summary,
              "tips": plan.tips, "city": city, "destinations": destinations, "days": days, "version": 1, "history": [],
-             "weather_updated_at": weather_at, "folded": folded,
+             "weather_updated_at": weather_at, "folded": folded, "outside": outside,
              **({"stay_level": stay_level} if stay_level else {}),
              **self.new_trip_fields(owner, req, country=city.get("country"), travellers=travellers, budget=budget, currency=currency)},
         )  # fmt: skip
@@ -1280,6 +1287,56 @@ class TripService(TripEcosystem, GuideMixin):
         )
         self.hub.publish(trip["id"], {"event": "trip", "trip": updated})
         return {"trip": updated, "explanation": result.explanation, "days_changed": sorted(located)}
+
+    async def extend(self, trip: dict[str, Any], n: int, ask: str | None = None) -> dict[str, Any]:
+        """Add `n` days at the end of the trip (the last destination stays longer) and plan them, around `ask` when
+        given (e.g. the New Year's Eve party the request named for the day after the trip). If planning them fails,
+        the days stay, empty, for the traveller to fill."""
+        days = trip["days"]
+        if len(days) + n > 14:
+            raise HTTPException(422, "A trip can have at most 14 days.")
+        dests = [dict(d) for d in trip.get("destinations") or []]
+        if dests:
+            dests[-1]["end_day"] = dests[-1].get("end_day", len(days)) + n
+        place = dests[-1] if dests else {**trip["city"], "id": None}
+        try:
+            forecast = await self.tools.forecast(place["lat"], place["lng"], place.get("timezone"))
+        except Exception:  # noqa: BLE001 - the days work without weather
+            forecast = {}
+        last = days[-1].get("date")
+        new = []
+        for i in range(1, n + 1):
+            date = (dt.date.fromisoformat(last) + dt.timedelta(days=i)).isoformat() if last else None
+            new.append({"day": len(days) + i, "theme": place["name"], "date": date, "destination": place.get("id"),
+                        "weather": (forecast or {}).get(date or ""), "activities": []})  # fmt: skip
+        first = days[0].get("date")
+        start = dt.date.fromisoformat(first) if first else None
+        changes: dict[str, Any] = {
+            "days": [*days, *new],
+            "request": {**(trip.get("request") or {}), "days": len(days) + n},
+            "outside": when.outside_dates(trip.get("prompt"), start, len(days) + n),
+            **({"destinations": dests} if dests else {}),
+        }
+        extended = self._save_trip(trip, changes)
+        added = [d["day"] for d in new]
+        if ask:  # the traveller's own words for it, from the request ("New Year's Eve" → the sentence about the party)
+            said = [x for x in re.split(r"(?<=[.!?])\s+", trip.get("prompt") or "") if ask.lower() in x.lower()]
+            ask = " ".join(said)[:300] or ask
+        many = n > 1
+        event = (
+            f"The trip now ends {n} day{'s' if many else ''} later: day{'s' if many else ''} "
+            f"{', '.join(map(str, added))} {'are' if many else 'is'} new and empty. Plan {'them' if many else 'it'} in "
+            f"{place['name']}" + (f", around what the traveller asked for: {ask}" if ask else "") + "."
+        )
+        try:
+            return await self.replan(extended, event, added)
+        except Exception:  # noqa: BLE001 - the day is added either way; it can be planned again from the trip
+            logger.info("planning the added days failed")
+            return {
+                "trip": extended,
+                "explanation": "The day is added. Planning it didn't work just now: use Re-plan on that day to fill it.",
+                "days_changed": [],
+            }
 
     async def weather_check(self, trip: dict[str, Any]) -> dict[str, Any]:
         """Refresh each destination's forecast (plus current conditions and hourly rain where available)."""

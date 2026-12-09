@@ -104,7 +104,9 @@ async def test_one_search_asks_for_one_rate_per_hotel_and_is_cached():
 
 @pytest.mark.anyio
 async def test_a_production_key_links_each_hotel_to_the_booking_site():
-    live = liteapi.LiteAPI("prod_key", "https://trips.nuitee.link", client=mock_client([], body={**RATES, "sandbox": False}))
+    live = liteapi.LiteAPI(
+        "prod_key", "https://trips.nuitee.link", client=mock_client([], body={**RATES, "sandbox": False})
+    )
     got = await live.rates(lat=32.2, lng=77.1, checkin="2026-12-14", checkout="2026-12-17", people=2, currency="INR",
                            nationality="IN")  # fmt: skip
     assert got["sandbox"] is False and got["booking_site"] is True

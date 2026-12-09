@@ -95,6 +95,7 @@ export function tripApi(id) {
     rotateShare: () => t('POST', '/share/rotate'),
     addDestination: (body) => t('POST', '/destinations', body),
     replan: (event, days) => t('POST', '/replan', { event, ...(days?.length ? { days } : {}) }),
+    extend: (body) => t('POST', '/extend', body),
     weather: () => t('POST', '/weather-check'),
     /** What could spoil a stop still ahead (rain/heat outdoors, closed, a leg you can't make), with suggested fixes. */
     disruptions: (today) => t('GET', `/disruptions?today=${today}`),

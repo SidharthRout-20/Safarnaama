@@ -154,22 +154,24 @@ def test_the_estimate_adds_up_and_picks_the_stay_level_the_budget_covers():
                                  {"id": "s2", "cost": {"min": 0, "max": 0}, "per": "free"},
                                  {"id": "s3", "cost": {"min": 2000, "max": 2000}, "per": "group"}]}  # fmt: skip
     mid = trip_guide.estimate(trip, g, "mid")
-    # 3 people → 2 rooms; 3 days → 2 nights; mid rooms 9,000-14,000
-    assert mid["parts"]["stay"] == [36000, 56000] and mid["rooms"] == 2
+    # 3 people → 1 room (the odd one out shares, as the hotel search books it); 3 days → 2 nights; mid rooms 9,000-14,000
+    assert mid["parts"]["stay"] == [18000, 28000] and mid["rooms"] == 1
+    assert trip_guide.estimate({**trip, "party": {"travellers": 4}}, g, "mid")["rooms"] == 2
     assert mid["parts"]["food"] == [18000, 31500]  # 3 days × 3 people × 2,000-3,500
     assert mid["parts"]["local"] == [1800, 3600]
     assert mid["parts"]["things"] == [3500, 4400]  # 3 × 500-800 + a group ticket; the meal is in food
     assert mid["parts"]["getting_there"] == [270000, 420000]  # 3 people, there and back
     assert mid["status"] == "over"
     no_flight = {**g, "getting_there": []}
+    trip = {**trip, "budget": {"total": 80000}}  # without flights: mid 41,300-67,500, premium 63,300-99,500
     best = trip_guide.estimate(trip, no_flight)
-    assert best["tier"] == "mid" and best["status"] == "fits"  # premium would go over 150,000
+    assert best["tier"] == "mid" and best["status"] == "fits"  # premium would go over 80,000
     assert trip_guide.estimate(trip, no_flight, "premium")["status"] == "tight"
     assert trip_guide.estimate({**trip, "budget": {}}, no_flight)["status"] is None
-    tight = trip_guide.estimate({**trip, "budget": {"total": 60000}}, no_flight)
+    tight = trip_guide.estimate({**trip, "budget": {"total": 45000}}, no_flight)
     assert tight["tier"] == "budget"  # nothing surely fits: the level most likely to fit, not the priciest
     named = {**no_flight, "destinations": [{**no_flight["destinations"][0], "destination": "Lisbon, Portugal"}]}
-    assert trip_guide.estimate(trip, named, "mid")["parts"]["stay"] == [36000, 56000]  # matched by name, not left out
+    assert trip_guide.estimate(trip, named, "mid")["parts"]["stay"] == [18000, 28000]  # matched by name, not left out
 
 
 def test_a_place_is_looked_up_by_its_own_name_not_its_directions():
