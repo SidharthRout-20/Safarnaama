@@ -817,6 +817,8 @@ class Tools:
         for tags, plat, plng, oid in raw:
             if not tags.get("name") or plat is None:
                 continue
+            if group == "stay" and not trip_logic.for_travellers(tags):
+                continue  # a college, hospital or staff hostel is no place for a traveller to book
             p = trip_logic.place_from(tags, plat, plng, (lat, lng), oid)
             if trip_logic.matches(p, group):
                 places.setdefault(p["name"].lower(), p)

@@ -808,3 +808,13 @@ def test_the_companion_sees_the_cost_estimate_the_trip_page_shows():
     line = _cost_line(trip)
     assert line["status"] in ("over", "tight") and line["over_by"][1] > 0 and line["people"] == 3
     assert _cost_line({**trip, "guide": None}) is None
+
+
+def test_places_to_stay_leave_out_student_staff_and_hospital_housing():
+    no = ["Goa Dental College And Hospital Hostel", "Resident Doctors Hostel", "International Students Hostel",
+          "Working Women's Hostel", "Boys Hostel No. 2", "Sai PG for Gents"]  # fmt: skip
+    yes = ["Ginger Goa Panjim", "Zostel Goa", "Hotel Mandovi Residency", "The Hostel Crowd", "Surf School Stay Anjuna"]
+    assert not any(trip_logic.for_travellers({"name": n, "tourism": "hostel"}) for n in no)
+    assert all(trip_logic.for_travellers({"name": n, "tourism": "hotel"}) for n in yes)
+    assert not trip_logic.for_travellers({"name": "Casa Azul", "tourism": "guest_house", "access": "private"})
+    assert not trip_logic.for_travellers({"name": "Block C", "tourism": "hostel", "operator": "Goa University"})

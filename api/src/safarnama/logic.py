@@ -212,6 +212,26 @@ def place_from(
     return p
 
 
+# Places mapped as hostels or guest houses that aren't for travellers: student, staff and hospital housing, paying
+# guests. Matched on the name and operator ("Goa Dental College And Hospital Hostel", "Resident Doctors Hostel").
+_NOT_FOR_TRAVELLERS = re.compile(
+    r"\b(college|university|universities|hospital|medical|dental|nursing|students?|doctors?|residents?|staff|"
+    r"employees?|faculty|campus|barracks|police|army|naval|air force|military|workers?|"
+    r"working wom[ae]n|ladies|girls|boys|gents|paying guests?|p\.?g\.?)\b",
+    re.I,
+)
+
+
+def for_travellers(tags: dict[str, str]) -> bool:
+    """Whether a mapped place to stay takes travellers (not a private, student, staff or hospital residence)."""
+    if tags.get("access") in ("private", "no") or tags.get("hostel") in ("students", "student", "employees"):
+        return False
+    if tags.get("building") in ("dormitory", "hospital", "college", "university", "school"):
+        return False
+    words = " ".join(tags.get(k) or "" for k in ("name", "name:en", "operator", "operator:type", "description"))
+    return not _NOT_FOR_TRAVELLERS.search(words)
+
+
 def matches(p: dict[str, Any], group: str) -> bool:
     if group == p["group"]:
         return True
