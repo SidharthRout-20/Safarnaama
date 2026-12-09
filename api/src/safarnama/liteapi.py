@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import json
+import math
 import time
 from typing import Any
 from urllib.parse import urlencode
@@ -186,7 +187,7 @@ def stay_window(trip: dict[str, Any], dest_index: int) -> tuple[str | None, str 
 
 
 def plan_centre(trip: dict[str, Any], dest_index: int) -> tuple[float, float] | None:
-    """The middle of a destination's mapped stops (where the days happen), or the destination itself."""
+    """Where a destination's days happen (the middle of its busiest cluster of mapped stops), or the destination."""
     dests = trip.get("destinations") or [trip.get("city") or {}]
     if dest_index >= len(dests):
         return None
@@ -199,5 +200,27 @@ def plan_centre(trip: dict[str, Any], dest_index: int) -> tuple[float, float] | 
         if a.get("lat") is not None
     ]  # fmt: skip
     if pts:
-        return sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
+        return busiest_centre(pts)
     return (d["lat"], d["lng"]) if d.get("lat") is not None else None
+
+
+CLUSTER_KM = 10
+
+
+def _km(a: tuple[float, float], b: tuple[float, float]) -> float:
+    r = math.pi / 180
+    x = (b[1] - a[1]) * r * math.cos((a[0] + b[0]) / 2 * r)
+    return math.hypot(x, (b[0] - a[0]) * r) * 6371
+
+
+def busiest_centre(pts: list[tuple[float, float]]) -> tuple[float, float]:
+    """The middle of the busiest cluster of stops (the stop with the most others within 10 km, and those): the plain
+    middle of every stop can fall between two areas (North and South Goa average out to Panaji). Without any
+    clusters, the middle of all of them. Mirrors stopsCentre in the web app (logic.js)."""
+    best: list[tuple[float, float]] = []
+    for p in pts:
+        near = [q for q in pts if _km(p, q) <= CLUSTER_KM]
+        if len(near) > len(best):
+            best = near
+    use = best if len(best) >= 2 else pts
+    return sum(p[0] for p in use) / len(use), sum(p[1] for p in use) / len(use)

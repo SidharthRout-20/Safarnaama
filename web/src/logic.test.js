@@ -144,3 +144,16 @@ describe('where a destination’s days happen', () => {
     expect(stopsCentre({ days: [{ day: 1, activities: [] }] }, dest)).toEqual({ lat: 10, lng: 20 })
   })
 })
+
+describe('stopsCentre with stops in two areas', () => {
+  it('centres on where most of the days happen, not between the areas', () => {
+    const at = (lat, lng) => ({ lat, lng })
+    const days = [
+      { day: 1, activities: [at(15.544, 73.7553), at(15.0100, 74.0232), at(15.5553, 73.7517)] }, // Calangute, Palolem, Baga
+      { day: 2, activities: [at(15.5733, 73.74), at(15.2832, 73.9862), at(15.598, 73.735)] }, // Anjuna, Betalbatim, Vagator
+    ]
+    const c = stopsCentre({ days }, { id: null, start_day: 1, end_day: 2, lat: 15.49, lng: 73.83 })
+    expect(c.lat).toBeGreaterThan(15.54)
+    expect(c.lng).toBeLessThan(73.76)
+  })
+})

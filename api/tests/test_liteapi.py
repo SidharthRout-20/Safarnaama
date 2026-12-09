@@ -152,3 +152,16 @@ def test_the_trip_page_gets_live_prices_for_its_own_dates(client):
     assert "sand_key" not in r.text  # the key never reaches the browser
     undated = c.post("/api/trips", json={"destinations": [{"name": "Lisbon", "days": 2}]}, headers=h).json()
     assert c.get(f"/api/trips/{undated['id']}/stays/live", headers=h).status_code == 422
+
+
+def test_stays_are_searched_where_most_of_the_days_happen():
+    north = [
+        (15.5440, 73.7553),
+        (15.5553, 73.7517),
+        (15.5733, 73.7400),
+        (15.5980, 73.7350),
+    ]  # Calangute, Baga, Anjuna, Vagator
+    south = [(15.0100, 74.0232), (15.2832, 73.9862)]  # Palolem, Betalbatim
+    lat, lng = liteapi.busiest_centre([north[0], south[0], north[1], north[2], south[1], north[3]])
+    assert 15.54 < lat < 15.60 and 73.73 < lng < 73.76  # North Goa's beaches, not Panaji in between (15.49, 73.83)
+    assert liteapi.busiest_centre([(11, 21), (13, 23)]) == (12, 22)  # no clusters: the middle of everything

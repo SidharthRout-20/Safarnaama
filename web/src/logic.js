@@ -185,14 +185,28 @@ export function dayCheck(d) {
   return { problems, tips, timing: problems.filter((p) => p.kind === 'timing').length, unmapped: problems.filter((p) => p.kind === 'map').length }
 }
 
+const CLUSTER_KM = 10
+const kmApart = (a, b) => {
+  const r = Math.PI / 180
+  return Math.hypot((b.lng - a.lng) * r * Math.cos(((a.lat + b.lat) / 2) * r), (b.lat - a.lat) * r) * 6371
+}
+const mean = (pts) => ({ lat: pts.reduce((n, a) => n + a.lat, 0) / pts.length, lng: pts.reduce((n, a) => n + a.lng, 0) / pts.length })
+
 /**
- * Where a destination's days happen: the middle of its mapped stops (so a stay is near the plan, not just the city
- * centre), or the destination itself when nothing is mapped yet.
+ * Where a destination's days happen, for finding a stay near the plan: the middle of the busiest cluster of mapped
+ * stops (the stop with the most others within 10 km, and those). The plain middle of every stop can fall between
+ * two areas: North and South Goa average out to Panaji. Without any clusters, the middle of all the stops; with
+ * nothing mapped yet, the destination itself. Mirrors plan_centre in the API (liteapi.py).
  */
 export function stopsCentre(trip, dest) {
   const pts = trip.days
     .filter((d) => (d.destination ? d.destination === dest.id : d.day >= (dest.start_day ?? 1) && d.day <= (dest.end_day ?? trip.days.length)))
     .flatMap((d) => d.activities.filter((a) => a.lat != null && a.lng != null))
   if (!pts.length) return { lat: dest.lat, lng: dest.lng }
-  return { lat: pts.reduce((n, a) => n + a.lat, 0) / pts.length, lng: pts.reduce((n, a) => n + a.lng, 0) / pts.length }
+  let best = []
+  for (const p of pts) {
+    const near = pts.filter((q) => kmApart(p, q) <= CLUSTER_KM)
+    if (near.length > best.length) best = near
+  }
+  return best.length >= 2 ? mean(best) : mean(pts)
 }
