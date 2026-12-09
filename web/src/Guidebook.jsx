@@ -205,7 +205,12 @@ function CostMeter({ est, tier, cur, trip, making, error, onRetry }) {
     )
   const [lo, hi] = est.total
   const top = Math.max(hi, budget ?? 0) * 1.12 || 1
-  const status = { fits: ['Fits your budget', '✓'], tight: ['Tight: could go over', '!'], over: [`Over by ≈ ${shortMoney(lo - budget, cur)}`, '!'] }[est.status]
+  // Both ends of the range: the low end alone made a trip that may run ₹35k over read as ₹5k over (audit P1 8).
+  const status = {
+    fits: ['Fits your budget', '✓'],
+    tight: [`Tight: could go over by up to ≈ ${shortMoney(hi - budget, cur)}`, '!'],
+    over: [`Over by ≈ ${shortMoney(lo - budget, cur)} to ${shortMoney(hi - budget, cur)}`, '!'],
+  }[est.status]
   const parts = [['Stay', est.parts.stay], ['Food', est.parts.food], ['Getting around', est.parts.local], ['Things to do', est.parts.things], ['Getting there', est.parts.getting_there]]
   return (
     <section className="pc-card p-5 sm:p-7" style={{ ...cardColour(2), transform: 'rotate(0.4deg)' }}>
@@ -252,7 +257,7 @@ function StayPicker({ trip, api, guide, levels, tier, onPick, cur, people, setNo
               <p className="pc-head mt-1 text-[26px] leading-none">{l.label}</p>
               {t && <p className="mt-2 text-[14px] font-semibold">{rangeText(t.per_night, cur, ' a night')}</p>}
               {t?.kind && <p className="text-[12px] font-medium opacity-80">{t.kind}</p>}
-              <p className="mt-2 text-[12px] font-semibold">Whole trip {rangeText({ min: e.total[0], max: e.total[1] }, cur)}{e.status === 'fits' ? ' · fits ✓' : e.status === 'over' ? ' · over budget' : ''}</p>
+              <p className="mt-2 text-[12px] font-semibold">Whole trip {rangeText({ min: e.total[0], max: e.total[1] }, cur)}{e.status === 'fits' ? ' · fits ✓' : e.status === 'over' ? ' · over budget' : e.status === 'tight' ? ' · could go over' : ''}</p>
             </button>
           )
         })}
