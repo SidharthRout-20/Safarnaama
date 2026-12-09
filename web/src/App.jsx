@@ -17,6 +17,7 @@ import { DAY_COLORS } from './colors'
 import { Companion } from './Companion'
 import { Documents } from './Documents'
 import { Explore } from './Explore'
+import { Feedback } from './Feedback'
 import { forecastFreshness } from './freshness'
 import { dateRange, endTime, groupByPart, groupTrips, isMoment, PHASE_LABEL, safeLink, shareUrl } from './logic'
 import { appPath, getBase, setBase } from './base'
@@ -570,6 +571,7 @@ function TripScreen({ trip, api, personal, offline, error, setError, note, setNo
             </div>
           ),
         }} />
+      {!example && <Feedback key={`feedback-${trip.id}`} trip={trip} api={api} />}
       {owner && <AwayCheck key={trip.id} trip={trip} api={api} setNote={setNote} onDetails={toBookings} />}
       {owner && (
         <CompanionDock open={chat} onOpen={setChat}>

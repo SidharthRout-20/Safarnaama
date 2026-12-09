@@ -51,3 +51,10 @@ def test_no_nights_no_change():
     assert when.nights("4 days in Jaipur, forts and food") == []
     assert when.days_for_nights([3], []) is None
     assert when.days_for_nights([2, 2, 2], [3, 2]) is None  # nights that don't line up with the legs: left alone
+
+
+def test_night_stays_keep_the_places_named():
+    text = "4 nights in Ubud then 3 in Uluwatu from 14 February 2027, solo travel creator, vegetarian"
+    assert when.night_stays(text) == [(4, "Ubud"), (3, "Uluwatu")]
+    assert when.night_stays("2 nights in Paris, 3 nights in Rome with my partner") == [(2, "Paris"), (3, "Rome")]
+    assert when.night_stays("5 nights for a couple") == [(5, None)]

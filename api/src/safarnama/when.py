@@ -100,23 +100,33 @@ def _n(word: str) -> int:
     return int(word) if word.isdigit() else _NUM[word.lower()]
 
 
+# Where a place name ends: punctuation, a joining word, or the dates / party that follow it.
+_PLACE_END = r"(?=\s*(?:,|;|\+|&|\.|\band\b|\bthen\b|\bfollowed\b|\bfrom\b|\bfor\b|\bwith\b|\bstarting\b|\bon\b|$))"
+_FIRST_PLACE = re.compile(rf"\s+(?:in|at)\s+([\w' .-]{{2,40}}?){_PLACE_END}", re.I)
+_NEXT_PLACE = re.compile(rf"\s+([\w' .-]{{2,40}}?){_PLACE_END}", re.I)
+
+
+def night_stays(text: str | None) -> list[tuple[int, str | None]]:
+    """The nights the request gives, in order, with the place each is in when it names one
+    ("4 nights in Ubud then 3 in Uluwatu" → [(4, "Ubud"), (3, "Uluwatu")])."""
+    out: list[tuple[int, str | None]] = []
+    for m in _NIGHTS.finditer(text or ""):
+        rest = (text or "")[m.end() :]
+        place = _FIRST_PLACE.match(rest)
+        out.append((_n(m.group(1)), place.group(1).strip() if place else None))
+        tail = rest[place.end() :] if place else rest
+        while more := _MORE.match(tail):
+            tail = tail[more.end() :]
+            place = _NEXT_PLACE.match(tail)
+            out.append((_n(more.group(1)), place.group(1).strip() if place else None))
+            tail = tail[place.end() :] if place else tail
+    return [(n, p) for n, p in out if 0 < n <= 30]
+
+
 def nights(text: str | None) -> list[int]:
     """The nights the request gives, in order ("4 nights in Ubud then 3 in Uluwatu" → [4, 3]); [] when it gives none.
     Nights are what people count when they book stays: a trip of N nights has N + 1 days (the last is for leaving)."""
-    out: list[int] = []
-    for m in _NIGHTS.finditer(text or ""):
-        out.append(_n(m.group(1)))
-        rest = (text or "")[m.end() :]
-        place = re.match(
-            r"\s+(?:in|at)\s+[\w' .-]{2,40}?(?=\s*(?:,|;|\+|\band\b|\bthen\b|&|\bfollowed\b|$))", rest, re.I
-        )
-        tail = rest[place.end() :] if place else rest
-        while more := _MORE.match(tail):
-            out.append(_n(more.group(1)))
-            tail = tail[more.end() :]
-            place = re.match(r"\s+[\w' .-]{2,40}?(?=\s*(?:,|;|\+|\band\b|\bthen\b|&|\bfollowed\b|\.|$))", tail, re.I)
-            tail = tail[place.end() :] if place else tail
-    return [n for n in out if 0 < n <= 30]
+    return [n for n, _ in night_stays(text)]
 
 
 def days_for_nights(legs: list[int], nights_said: list[int]) -> list[int] | None:

@@ -148,6 +148,27 @@ def test_free_text_keeps_origin_nights_and_diet(settings):
         assert "Setting off from: Mumbai" in plan_prompt and "DIET: vegetarian" in plan_prompt
 
 
+def test_nights_named_per_place_split_the_trip_when_the_model_keeps_one_place(settings):
+    """Seen live: the model read '4 nights in Ubud then 3 in Uluwatu' as 7 days in Ubud. The trip is still 4 + 4."""
+    from fastapi.testclient import TestClient
+
+    from safarnama.main import create_app
+    from tests.conftest import PLAN, TRIP_REQ, ScriptedLLM
+
+    class Reader(ScriptedLLM):
+        RULES = [("Extract a trip request", {**TRIP_REQ, "destination": "Ubud", "days": 7, "legs": []}),
+                 ("travel planner", PLAN)]  # fmt: skip
+
+    prompt = "4 nights in Ubud then 3 in Uluwatu from 14 February 2030, solo, vegetarian"
+    with TestClient(create_app(settings, llm_factory=lambda _: Reader(), tools=FakeTools())) as c:
+        h = {"X-Trip-Owner": c.post("/api/trips/owner").json()["token"]}
+        events = parse_sse(c.post("/api/trips/plan", json={"prompt": prompt}, headers=h).text)
+        understand = next(d for e, d in events if e == "step" and d["step"] == "understand")
+        assert "Ubud (4 nights) → Uluwatu (3 nights)" in understand["detail"]
+        trip = events[-1][1]["trip"]
+        assert [(leg["destination"], leg["days"]) for leg in trip["request"]["legs"]] == [("Ubud", 4), ("Uluwatu", 4)]
+
+
 def test_a_typed_starting_point_wins(app_client):
     c = app_client
     c.headers["X-Trip-Owner"] = c.post("/api/trips/owner").json()["token"]
@@ -234,6 +255,31 @@ def test_a_view_only_link_shows_the_plan_but_no_votes_money_or_edits(app_client)
     assert c.post(f"/api/trips/{trip['id']}/expenses", json={"amount": 5, "currency": "EUR", "category": "food"},
                   headers=viewer).status_code == 403  # fmt: skip
     assert c.post(f"/api/trips/{trip['id']}/share/view", headers=owner).json()["view_key"] == key  # made once
+
+
+def test_feedback_is_kept_per_browser_and_goes_with_the_trip(app_client):
+    from safarnama.feedback_report import summary
+
+    c = app_client
+    owner = {"X-Trip-Owner": c.post("/api/trips/owner").json()["token"]}
+    trip = parse_sse(c.post("/api/trips/plan", json={"prompt": "2 days in Lisbon"}, headers=owner).text)[-1][1]["trip"]
+    url = f"/api/trips/{trip['id']}/feedback"
+    assert c.post(url, json={"rating": "down"}, headers=owner).status_code == 201
+    assert c.post(url, json={"rating": "up", "comment": "  Loved   the trams "}, headers=owner).status_code == 201
+    key = c.post(f"/api/trips/{trip['id']}/share/view", headers=owner).json()["view_key"]
+    viewer = {"X-Trip-Owner": c.post("/api/trips/owner").json()["token"], "X-Trip-Share": key}
+    assert c.post(url, json={"rating": "down", "comment": "Too rushed"}, headers=viewer).status_code == 201
+    assert c.post(url, json={"rating": "meh"}, headers=owner).status_code == 422
+    assert c.post(url, json={"rating": "up"}, headers={"X-Trip-Owner": viewer["X-Trip-Owner"]}).status_code == 404
+
+    store = c.app.state.trips.db
+    rows = store.list("feedback", parent=trip["id"])
+    assert sorted((r["rating"], r["comment"], r["role"]) for r in rows) == [
+        ("down", "Too rushed", "viewer"), ("up", "Loved the trams", "owner")]  # fmt: skip
+    assert all("X-Trip" not in str(r) and owner["X-Trip-Owner"] not in str(r) for r in rows)
+    assert summary(rows).startswith("2 ratings: 1 up, 1 down") and "Too rushed" in summary(rows)
+    c.delete(f"/api/trips/{trip['id']}", headers=owner)
+    assert store.list("feedback", parent=trip["id"]) == []
 
 
 def test_link_previews_show_a_shared_trip_and_leak_nothing_without_its_key(app_client):

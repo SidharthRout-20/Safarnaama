@@ -1085,6 +1085,10 @@ class TripService(TripEcosystem, GuideMixin):
             req = req.model_copy(update={"origin": origin.strip()[:80]})  # typed in the quick planner: it wins
         # "4 nights in Ubud then 3 in Uluwatu": 8 days (models often read nights as days)
         legs_now = req.legs if len(req.legs) >= 2 else []
+        stays = when.night_stays(prompt)
+        if len(stays) >= 2 and len(legs_now) < len(stays) and all(place for _, place in stays):
+            # the request names each stay ("4 nights in Ubud then 3 in Uluwatu") but the model kept one of them
+            legs_now = [Leg(destination=place, country=req.country, region=req.region, days=1) for _, place in stays]
         if by_nights := when.days_for_nights([leg.days for leg in legs_now] or [req.days], when.nights(prompt)):
             if legs_now:
                 legs_now = [leg.model_copy(update={"days": n}) for leg, n in zip(legs_now, by_nights, strict=True)]

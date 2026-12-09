@@ -303,7 +303,9 @@ _DRIVE_STOP = re.compile(
 _REAL_LEG = re.compile(
     r"\b(?:airport|flight|station|ferry|port|harbou?r|jetty|pier|boat|check[- ]?out|depart\w*)\b", re.I
 )
-_CHECK_IN = re.compile(r"^\s*check[- ]?in\b", re.I)
+# "Check in", "Arrive and check in", "Hotel check-in" (not an airport's check-in desk)
+_CHECK_IN = re.compile(r"\bcheck[- ]?in\b", re.I)
+_ARRIVE = re.compile(r"\barriv", re.I)
 CHECK_IN_FROM = "14:00"
 
 
@@ -317,8 +319,10 @@ def tidy(acts: list[dict[str, Any]]) -> list[dict[str, Any]]:
         name = _plain(a.get("name"))
         if _DRIVE_STOP.search(name) and not _REAL_LEG.search(f"{name} {a.get('note') or ''}"):
             continue
-        if _CHECK_IN.search(name) and travel.to_min(a.get("time", "14:00")) < travel.to_min(CHECK_IN_FROM):
-            a = {**a, "name": "Drop bags at your stay", "duration_min": min(int(a.get("duration_min", 30)), 30),
+        early = travel.to_min(a.get("time", "14:00")) < travel.to_min(CHECK_IN_FROM)
+        if early and _CHECK_IN.search(name) and not _REAL_LEG.search(name):
+            drop = "Arrive and drop bags at your stay" if _ARRIVE.search(name) else "Drop bags at your stay"
+            a = {**a, "name": drop, "duration_min": min(int(a.get("duration_min", 30)), 30),
                  "note": "Rooms are usually ready from 14:00; most stays keep bags until then."}  # fmt: skip
         out.append(a)
     return out

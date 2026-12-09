@@ -182,3 +182,6 @@ def test_tidy_drops_drive_stops_the_route_times_and_moves_an_early_check_in():
     assert tidy([{"name": "Check in at Alaya Resort", "time": "14:30", "duration_min": 30}])[0]["name"].startswith(
         "Check in"
     )
+    # seen live: "Arrive and check in" at 11:00, and an airport's check-in desk, which stays
+    assert tidy([{"name": "Arrive and check in", "time": "11:00"}])[0]["name"] == "Arrive and drop bags at your stay"
+    assert tidy([{"name": "Airport check-in", "time": "08:00"}])[0]["name"] == "Airport check-in"

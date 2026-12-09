@@ -542,6 +542,36 @@ def view_link(trip_id: str, svc: Trips, w: Caller) -> dict[str, Any]:
     return svc.view(trip, "owner")
 
 
+class FeedbackIn(In):
+    rating: Literal["up", "down"]
+    comment: str | None = Field(None, max_length=500)
+
+
+@router.post("/{trip_id}/feedback", status_code=201)
+@limiter.limit(rate_limit_value)
+def feedback(request: Request, trip_id: str, body: FeedbackIn, svc: Trips, w: Caller) -> dict[str, Any]:
+    """'How was this plan?': a thumb and an optional line, one per browser per trip (sending again replaces it).
+    Kept with the trip (deleted with it) and never logged. Stored: the rating, the comment, who gave it (owner, member
+    or view-only link) and where the trip goes; no token, address or name."""
+    trip, role = access(svc, trip_id, w, "view")
+    me = w.owner or w.browser or "anon"
+    doc_id = hashlib.sha256(f"{trip['id']}:{me}".encode()).hexdigest()[:24]
+    comment = " ".join((body.comment or "").split())[:500] or None
+    svc.db.put(
+        "feedback",
+        {
+            "rating": body.rating,
+            "comment": comment,
+            "role": role,
+            "where": str(trip.get("destination") or "")[:80],
+            "days": len(trip.get("days") or []),
+        },
+        id=doc_id,
+        parent=trip["id"],
+    )
+    return {"ok": True}
+
+
 @router.post("/{trip_id}/share/rotate")
 def rotate_share(trip_id: str, svc: Trips, w: Caller) -> dict[str, Any]:
     trip, _ = access(svc, trip_id, w, "owner")
