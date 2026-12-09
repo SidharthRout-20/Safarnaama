@@ -11,7 +11,7 @@ import { bookingLinks, googleHotels } from './booking'
 import { destinationInfo } from './choices'
 import { placeToSaved, safeLink, stopsCentre } from './logic'
 import { shortMoney, wholeMoney } from './money'
-import { fitsLevel, LEVELS, mergeStays, stayOrder } from './guideKit'
+import { fitsLevel, LEVELS, mergeStays, stayKind, stayOrder } from './guideKit'
 
 const KINDS = [
   { id: 'all', label: 'All', match: () => true },
@@ -19,7 +19,6 @@ const KINDS = [
   { id: 'hostel', label: 'Hostels', match: (p) => p.category === 'hostel' },
   { id: 'hotel', label: 'Hotels', match: (p) => ['hotel', 'motel'].includes(p.category) },
 ]
-const KIND_LABEL = { hotel: 'Hotel', 'guest house': 'Guest house', hostel: 'Hostel', motel: 'Motel', apartment: 'Apartment', chalet: 'Chalet', 'alpine hut': 'Mountain hut' }
 const km = (m) => (m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1)} km`)
 
 /** The booking sites for this destination, dates and guests filled in (the stay group of the booking hand-offs). */
@@ -81,10 +80,13 @@ export function StayFinder({ trip, api, dest, destIndex, window: w, tier, tiers,
     }
   }
 
-  const all = useMemo(() => mergeStays(res?.places ?? [], prices?.hotels ?? [], centre, tiers), [res, prices, centre, tiers])
+  const all = useMemo(() => mergeStays(res?.places ?? [], prices?.hotels ?? [], centre, tiers, prices?.rooms), [res, prices, centre, tiers])
   const fits = (p) => (p.live ? p.level === tier : fitsLevel(p, tier))
-  // The chosen level's places, plus every place with a live price (bookable is the most useful thing to show).
-  const pool = everyLevel || !all.some(fits) ? all : all.filter((p) => fits(p) || p.live)
+  // The chosen level's places only (a "Budget" list showed every priced hotel, all of them "Treat"); the rest are one
+  // tap away. When nothing here fits the level, every level is shown and the list says so.
+  const noneFit = !all.some(fits)
+  const pool = everyLevel || noneFit ? all : all.filter(fits)
+  const budgetTotal = Number(trip.budget?.total) || null
   const counts = Object.fromEntries(KINDS.map((k) => [k.id, pool.filter(k.match).length]))
   const listed = pool.filter(KINDS.find((k) => k.id === kind).match).sort(stayOrder(tier))
   const shown = more ? listed.slice(0, 30) : listed.slice(0, 9)
@@ -138,6 +140,7 @@ export function StayFinder({ trip, api, dest, destIndex, window: w, tier, tiers,
         </p>
       )}
       {!res && !error && <div className="mt-3"><Spinner label="Finding places to stay near your plan…" /></div>}
+      {res && noneFit && label && all.length > 0 && <p className="mt-3 text-[12.5px] text-ink-400">None of these are {label.toLowerCase()} places, so every level is shown.</p>}
       {res && listed.length === 0 && <p className="mt-3 text-[13px] text-ink-400">No places to stay are mapped here yet. The booking sites above list many more{canPrice && !prices ? ', and live prices may find some' : ''}.</p>}
       <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {shown.map((p) => {
@@ -151,7 +154,7 @@ export function StayFinder({ trip, api, dest, destIndex, window: w, tier, tiers,
                   <div className="min-w-0 flex-1">
                     <p className="text-[14.5px] leading-tight font-semibold text-white">{p.name}</p>
                     <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-ink-400">
-                      <span>{KIND_LABEL[p.category] ?? 'Stay'}{p.distance_m != null ? ` · ${km(p.distance_m)} from your plan` : ''}</span>
+                      <span>{stayKind(p)}{p.distance_m != null ? ` · ${km(p.distance_m)} from your plan` : ''}</span>
                       {(h?.stars || p.stars) > 0 && <span className="inline-flex items-center gap-0.5"><Star className="size-3" /> {h?.stars || p.stars}-star{h ? '' : ' (as mapped)'}</span>}
                       {h?.rating != null && <span>Guests {h.rating}/10{h.reviews ? ` (${h.reviews})` : ''}</span>}
                       {p.level && <span className="font-semibold text-ink-200">{LEVELS.find((l) => l.id === p.level)?.label}</span>}
@@ -169,6 +172,7 @@ export function StayFinder({ trip, api, dest, destIndex, window: w, tier, tiers,
                       {sample && <span className="block text-[10.5px] font-semibold tracking-wide text-ink-400 uppercase">Sample price</span>}
                       <span className="pc-head block text-[22px] leading-none text-white">{wholeMoney(h.total, h.currency)}</span>
                       <span className="text-[11.5px] text-ink-400">{shortMoney(h.per_night, h.currency)} a night, all rooms, taxes in</span>
+                      {budgetTotal && h.currency === trip.budget?.currency && h.total > budgetTotal && <span className="block text-[11.5px] font-semibold text-amber-300">More than your whole trip budget</span>}
                     </p>
                     {h.book_url ? (
                       <a href={h.book_url} target="_blank" rel="noopener noreferrer" className="pc-pill inline-flex items-center gap-1 rounded-full px-3.5 py-2 text-[12.5px] font-semibold"><ExternalLink className="size-3.5" /> Book</a>

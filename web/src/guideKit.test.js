@@ -1,6 +1,6 @@
 import { CloudRain, Snowflake, Sun } from 'lucide-react'
 import { describe, expect, it } from 'vitest'
-import { costsById, dayCost, fitsLevel, inPlan, levelFor, lightestDay, mergeStays, rangeText, sameStay, stayOrder, weatherIcon } from './guideKit'
+import { costsById, dayCost, fitsLevel, inPlan, levelFor, lightestDay, mergeStays, rangeText, sameStay, stayKind, stayOrder, weatherIcon } from './guideKit'
 
 describe('the trip guide helpers', () => {
   it('read a cost range the way people say it, always marked as an estimate', () => {
@@ -74,5 +74,19 @@ describe('one list of places to stay', () => {
     expect([...list].sort(stayOrder('budget')).map((x) => x.name)).toEqual(['Hotel Kalyan', 'Atithi Guest House', 'Chitra Katha Homestay'])
     // at the mid level, the mid-level hotel comes first even though it costs more
     expect([...list].sort(stayOrder('mid')).map((x) => x.name)).toEqual(['Atithi Guest House', 'Hotel Kalyan', 'Chitra Katha Homestay'])
+  })
+})
+
+describe('stay levels for live prices', () => {
+  const tiers = { budget: { per_night: { min: 1500, max: 4000 } }, mid: { per_night: { min: 4000, max: 9000 } }, premium: { per_night: { min: 9000, max: 25000 } } }
+  const hotel = { id: 'h', name: 'Ginger Goa', lat: 15.49, lng: 73.82, per_night: 7000, total: 28000, stars: 3 }
+  it('compares a room with a room: a price for two rooms is halved before levelling', () => {
+    expect(mergeStays([], [hotel], null, tiers, 1)[0].level).toBe('mid')
+    expect(mergeStays([], [hotel], null, tiers, 2)[0].level).toBe('budget') // 3,500 a room
+  })
+  it('never calls one place a guest house and a 3-star hotel at once', () => {
+    expect(stayKind({ category: 'guest house', live: { stars: 5 } })).toBe('Hotel')
+    expect(stayKind({ category: 'guest house', live: null })).toBe('Guest house')
+    expect(stayKind({ category: 'hostel', live: { stars: 0 } })).toBe('Hostel')
   })
 })

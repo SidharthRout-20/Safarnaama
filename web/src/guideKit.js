@@ -107,22 +107,23 @@ export function sameStay(mapped, hotel) {
 /**
  * One list of places to stay: the places on the map (OpenStreetMap, free, small homestays included) with each live
  * hotel price (LiteAPI) put on the place it belongs to; live hotels the map doesn't have are added. Each entry:
- * the mapped fields, `live` (the priced offer or null), `level` (from its price a night) and `distance_m` from the
- * centre of the plan.
+ * the mapped fields, `live` (the priced offer or null), `level` (from its price a night for one room: the guide's
+ * level prices are a room for two, a live price covers all `rooms`) and `distance_m` from the centre of the plan.
  */
-export function mergeStays(places = [], hotels = [], centre = null, tiers = null) {
+export function mergeStays(places = [], hotels = [], centre = null, tiers = null, rooms = 1) {
   const used = new Set()
+  const levelOf = (h) => levelFor(h.per_night / Math.max(1, rooms || 1), tiers)
   const out = places.map((p) => {
     const i = hotels.findIndex((h, j) => !used.has(j) && sameStay(p, h))
     if (i < 0) return { ...p, key: `map-${p.osm_id ?? p.name}-${p.lat}`, live: null, level: null }
     used.add(i)
-    return { ...p, key: `map-${p.osm_id ?? p.name}-${p.lat}`, live: hotels[i], level: levelFor(hotels[i].per_night, tiers) }
+    return { ...p, key: `map-${p.osm_id ?? p.name}-${p.lat}`, live: hotels[i], level: levelOf(hotels[i]) }
   })
   hotels.forEach((h, j) => {
     if (used.has(j)) return
     const distance = centre && h.lat != null ? Math.round(nearM(centre, h)) : null
     out.push({ key: `live-${h.id}`, name: h.name, group: 'stay', category: 'hotel', stars: h.stars || null, lat: h.lat, lng: h.lng,
-      distance_m: distance, live: h, level: levelFor(h.per_night, tiers) })  // prettier-ignore
+      distance_m: distance, live: h, level: levelOf(h) })  // prettier-ignore
   })
   return out
 }
@@ -145,3 +146,11 @@ export function inPlan(trip, name, at = null) {
 
 /** The day to suggest for a new stop: the one with the fewest stops (the earliest on a tie). */
 export const lightestDay = (trip) => [...trip.days].sort((a, b) => a.activities.length - b.activities.length || a.day - b.day)[0]?.day ?? 1
+
+/** What kind of stay a place is, without contradicting itself: a mapped "guest house" the hotel search rates 3 stars
+ * or more is shown as a hotel (both sources describe one place; the star rating is the hotel's own). */
+const KIND_LABEL = { hotel: 'Hotel', 'guest house': 'Guest house', hostel: 'Hostel', motel: 'Motel', apartment: 'Apartment', chalet: 'Chalet', 'alpine hut': 'Mountain hut' }
+export function stayKind(place) {
+  if ((place.live?.stars ?? 0) >= 3 && place.category !== 'hotel') return 'Hotel'
+  return KIND_LABEL[place.category] ?? 'Stay'
+}
