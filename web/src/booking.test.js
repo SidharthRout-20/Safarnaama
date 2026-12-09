@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bookingLinks, dayAfter, googleHotels, stays } from './booking'
+import { bookingLinks, dayAfter, googleHotels, stays, travelLinks } from './booking'
 import { destinationInfo } from './choices'
 
 const jaipur = { name: 'Jaipur', country: 'India', checkin: '2026-11-23', checkout: '2026-11-26' }
@@ -52,5 +52,25 @@ describe('Safarnaama booking hand-offs', () => {
   it('only ever links to https provider sites', () => {
     for (const g of bookingLinks({ place: jaipur, from: 'Delhi', info: destinationInfo('Jaipur') }))
       for (const i of g.items) expect(i.url).toMatch(/^https:\/\/(www\.)?(google|airbnb|booking|makemytrip|irctc|redbus|getyourguide)\.(com|co\.in|in)\//)
+  })
+})
+
+describe('travelLinks', () => {
+  const base = { from: 'Bengaluru', to: 'Goa', date: '2026-12-26', back: '2026-12-30', adults: 3, country: 'India' }
+  it('opens flights with the route, both dates and the travellers', () => {
+    const [f] = travelLinks({ ...base, mode: 'flight' })
+    expect(decodeURIComponent(f.url)).toBe('https://www.google.com/travel/flights?q=Flights to Goa from Bengaluru on 2026-12-26 through 2026-12-30 for 3 adults')
+  })
+  it('books trains and buses in India on IRCTC and redBus', () => {
+    expect(travelLinks({ ...base, mode: 'train' }).map((l) => l.provider)).toEqual(['irctc', 'google-maps'])
+    expect(travelLinks({ ...base, mode: 'overnight bus' })[0].url).toBe('https://www.redbus.in/bus-tickets/bengaluru-to-goa')
+  })
+  it('elsewhere, routes trains and buses on Google Maps, and cars by road', () => {
+    const abroad = { ...base, country: 'Japan', from: 'Tokyo', to: 'Kyoto' }
+    expect(travelLinks({ ...abroad, mode: 'train' })[0].url).toBe('https://www.google.com/maps/dir/?api=1&origin=Tokyo&destination=Kyoto&travelmode=transit')
+    expect(travelLinks({ ...abroad, mode: 'car' })[0].url).toContain('travelmode=driving')
+  })
+  it('needs both ends', () => {
+    expect(travelLinks({ ...base, from: ' ', mode: 'flight' })).toEqual([])
   })
 })

@@ -27,7 +27,7 @@ import { dateRange } from './logic'
 import { shortMoney } from './money'
 import { cardColour } from './skin'
 import { StayFinder, StayLinks } from './Stays'
-import { stays as stayWindows } from './booking'
+import { stays as stayWindows, travelLinks } from './booking'
 
 const TripMap = lazy(() => import('./TripMap').then((m) => ({ default: m.TripMap })))
 const ORIGIN_KEY = 'safarnaama-origin'
@@ -125,7 +125,7 @@ export function Guidebook({ trip, api, owner, member, keep, setNote, slots }) {
         {slots.explore && <Fold id="g-nearby" label="Browse everything nearby on the map (OpenStreetMap)">{slots.explore}</Fold>}
       </Section>
       <Section id="around" kicker="Getting there and around" title="Fares and good to know">
-        {g.guide ? <Around guide={g.guide} cur={cur} canMake={canMake} onOrigin={(o) => { safe(() => localStorage.setItem(ORIGIN_KEY, o)); void g.make(o, true) }} making={g.status === 'making'} /> : <Placeholder making={making} />}
+        {g.guide ? <Around trip={trip} people={people} guide={g.guide} cur={cur} canMake={canMake} onOrigin={(o) => { safe(() => localStorage.setItem(ORIGIN_KEY, o)); void g.make(o, true) }} making={g.status === 'making'} /> : <Placeholder making={making} />}
       </Section>
       {slots.money && <Section id="money" kicker="Money" title="What's left to spend">{slots.money}</Section>}
       <Section id="pack" kicker="Take it with you" title="Your trip pack">
@@ -454,8 +454,11 @@ function Things({ trip, guide, cur, owner, busy, onAdd }) {
   )
 }
 
-function Around({ guide, cur, canMake, onOrigin, making }) {
+function Around({ trip, people, guide, cur, canMake, onOrigin, making }) {
   const [from, setFrom] = useState(guide.origin ?? '')
+  const dests = trip.destinations?.length ? trip.destinations : [trip.city ?? {}]
+  const dates = trip.days.map((d) => d.date).filter(Boolean)
+  const route = { from: guide.origin ?? '', to: dests[0]?.name ?? '', country: dests[0]?.country ?? '', date: dates[0], back: dates.at(-1), adults: people }
   const per = { person: ' a person', trip: ' a ride', day: ' a day' }
   return (
     <div className="grid gap-4 lg:grid-cols-2">
@@ -471,7 +474,8 @@ function Around({ guide, cur, canMake, onOrigin, making }) {
             {guide.getting_there.map((w, i) => (
               <li key={`${w.mode}-${i}`} className="flex items-start gap-3 text-[13.5px]">
                 <span className="grid size-9 shrink-0 place-items-center rounded-full bg-white/[0.06] text-white"><Icon of={TRAVEL_ICON[w.mode] ?? Compass} className="size-4" /></span>
-                <span className="min-w-0 flex-1"><span className="font-semibold text-white capitalize">{w.mode}</span>{w.hours ? <span className="text-ink-400"> · about {w.hours} h</span> : null}<span className="block text-[12.5px] text-ink-400">{w.what}</span></span>
+                <span className="min-w-0 flex-1"><span className="font-semibold text-white capitalize">{w.mode}</span>{w.hours ? <span className="text-ink-400"> · about {w.hours} h</span> : null}<span className="block text-[12.5px] text-ink-400">{w.what}</span>
+                  <span className="mt-1.5 flex flex-wrap gap-1.5">{travelLinks({ ...route, mode: w.mode }).map((l) => <a key={l.provider} className="chip" href={l.url} target="_blank" rel="noopener noreferrer"><ExternalLink className="size-3" /> {l.label}</a>)}</span></span>
                 <span className="shrink-0 font-semibold text-white">{rangeText(w.fare, cur, ' a person')}</span>
               </li>
             ))}

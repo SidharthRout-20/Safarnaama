@@ -130,3 +130,37 @@ export function bookingLinks({ place, adults = 2, from = '', info = {} }) {
   })
   return groups.map((g) => ({ ...g, items: g.items.map((i) => ({ ...i, url: withAffiliate(i.provider, i.url) })) }))
 }
+
+/** Google Maps directions (the documented Maps URLs format), by road or by public transport. */
+export function directions(from, to, mode = 'driving') {
+  return `https://www.google.com/maps/dir/?api=1&origin=${enc(from)}&destination=${enc(to)}&travelmode=${mode}`
+}
+
+/**
+ * Where to book one way of getting there (the guide's flight, train, bus or car), from `from` to `to`, going on `date`
+ * and back on `back` (ISO dates, optional), for `adults` travellers. Flights open Google Flights with all of that
+ * filled in; in India, trains open IRCTC and buses redBus (the stations, date and seats are set there); elsewhere,
+ * trains and buses open Google Maps' public-transport route, and a car opens the driving route.
+ */
+export function travelLinks({ mode, from, to, date, back, adults = 2, country = '' }) {
+  if (!from?.trim() || !to?.trim()) return []
+  const n = Math.max(1, Math.min(adults || 1, 9))
+  const india = /^india$/i.test(country ?? '')
+  const kind = String(mode ?? '').toLowerCase()
+  if (/fl(y|ight)|air|plane/.test(kind)) {
+    const q = `Flights to ${to} from ${from.trim()}${date ? ` on ${date}` : ''}${back ? ` through ${back}` : ''} for ${n} adult${n === 1 ? '' : 's'}`
+    return [{ provider: 'google-flights', label: 'Find flights', url: `https://www.google.com/travel/flights?q=${enc(q)}` }]
+  }
+  if (/train|rail/.test(kind)) {
+    return india
+      ? [{ provider: 'irctc', label: 'Book on IRCTC', url: 'https://www.irctc.co.in/nget/train-search' }, { provider: 'google-maps', label: 'Route', url: directions(from, to, 'transit') }]
+      : [{ provider: 'google-maps', label: 'Trains on Google Maps', url: directions(from, to, 'transit') }]
+  }
+  if (/bus|coach/.test(kind)) {
+    return india
+      ? [{ provider: 'redbus', label: 'Book on redBus', url: `https://www.redbus.in/bus-tickets/${slug(from)}-to-${slug(to)}` }]
+      : [{ provider: 'google-maps', label: 'Buses on Google Maps', url: directions(from, to, 'transit') }]
+  }
+  if (/car|drive|road|taxi|cab/.test(kind)) return [{ provider: 'google-maps', label: 'Driving route', url: directions(from, to, 'driving') }]
+  return [{ provider: 'google-maps', label: 'Route', url: directions(from, to, 'transit') }]
+}
