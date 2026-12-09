@@ -176,6 +176,39 @@ def test_a_typed_starting_point_wins(app_client):
     assert events[-1][1]["trip"]["request"]["origin"] == "Pune"
 
 
+def test_a_vegetarian_trip_swaps_a_meat_house_and_never_picks_one(settings):
+    """Seen live: 'Bebek Tepi Sawah' (a duck house) in a vegetarian Ubud trip. It's swapped for a place that suits the
+    diet, and a seafood grill nearby is never the pick."""
+    from fastapi.testclient import TestClient
+
+    from safarnama.main import create_app
+    from tests.conftest import PLAN, TRIP_REQ, ScriptedLLM
+
+    plan = {**PLAN, "days": [{"day": 1, "theme": "Ubud", "activities": [
+        {"time": "09:00", "name": "Castelo de São Jorge", "place_query": "Castelo de São Jorge Lisbon", "kind": "outdoor"},
+        {"time": "13:00", "name": "Bebek Tepi Sawah", "place_query": "Bebek Tepi Sawah Ubud", "kind": "food",
+         "duration_min": 75}]}, PLAN["days"][1]]}  # fmt: skip
+
+    class Planner(ScriptedLLM):
+        RULES = [("Extract a trip request", {**TRIP_REQ, "diet": "vegetarian"}), ("travel planner", plan)]
+
+    class Food(FakeTools):
+        async def nearby(self, lat, lng, group, radius=900):
+            return [{"name": "Jimbaran Seafood Grill", "group": "food", "category": "restaurant", "lat": lat + 0.001,
+                     "lng": lng, "distance_m": 90, "cuisine": "seafood", "veg": False, "opening_hours": "24/7"},
+                    {"name": "Sari Organik", "group": "food", "category": "restaurant", "lat": lat + 0.002, "lng": lng,
+                     "distance_m": 250, "cuisine": "vegetarian", "veg": True, "opening_hours": "24/7"}]  # fmt: skip
+
+    with TestClient(create_app(settings, llm_factory=lambda _: Planner(), tools=Food())) as c:
+        h = {"X-Trip-Owner": c.post("/api/trips/owner").json()["token"]}
+        events = parse_sse(c.post("/api/trips/plan", json={"prompt": "2 days in Lisbon, vegetarian"}, headers=h).text)
+        names = [a["name"] for d in events[-1][1]["trip"]["days"] for a in d["activities"]]
+        assert "Bebek Tepi Sawah" not in names and "Sari Organik" in names
+        assert "Jimbaran Seafood Grill" not in names
+        swapped = next(a for d in events[-1][1]["trip"]["days"] for a in d["activities"] if a.get("swapped_from"))
+        assert "doesn't suit a vegetarian trip" in swapped["note"]
+
+
 def test_a_cafe_the_map_cannot_find_is_swapped_for_an_open_one(settings):
     """'Hubud Coworking Space' (closed) isn't on the map: the editing block moves to a real café nearby, same time."""
     from fastapi.testclient import TestClient

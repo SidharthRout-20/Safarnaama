@@ -34,6 +34,7 @@ from appcore.ai import Lenient, ask_json
 from appcore.docstore import DocStore, new_id
 from appcore.llm.router import CALL_TAGS
 from safarnama import alerts, stops, sun, travel, when
+from safarnama import guide as trip_guide
 from safarnama import logic as trip_logic
 from safarnama.capacity import Capacity
 from safarnama.ecosystem import TripEcosystem
@@ -1542,8 +1543,11 @@ class TripService(TripEcosystem, GuideMixin):
     async def _swap_missing(self, trip: dict[str, Any], only_days: set[int] | None = None) -> list[str]:
         """A café, coworking space or restaurant the plan names that the map can't find may have closed: swap it for
         a real one of the same kind nearby (OpenStreetMap), keeping its time and what it was for. A stop with no
-        such place nearby stays as it is, without a pin. Returns "old → new" for each swap."""
+        such place nearby stays as it is, without a pin. On a vegetarian-type trip, a food stop named for meat or fish
+        ("Bebek Tepi Sawah", a duck house) is swapped the same way, for a place that suits the diet. Returns
+        "old → new" for each swap."""
         req = trip.get("request") or {}
+        diet = req.get("diet")
         prefer_veg = any(w in " ".join([*(req.get("interests") or []), req.get("diet") or ""]).lower()
                          for w in ("vegetarian", "vegan", "veg", "jain"))  # fmt: skip
         taken = {a["name"].lower() for d in trip["days"] for a in d["activities"]}
@@ -1552,8 +1556,11 @@ class TripService(TripEcosystem, GuideMixin):
             if only_days is not None and d["day"] not in only_days:
                 continue
             for a in d["activities"]:
-                kind = travel.business_kind(a.get("name"))
-                if a.get("lat") is not None or a.get("placeless") or a.get("pinned") or not kind:
+                food = a.get("kind") == "food" or travel.business_kind(a.get("name"))
+                wrong_diet = bool(food) and not a.get("pinned") and not trip_guide.diet_ok(diet, a.get("name"))
+                kind = travel.business_kind(a.get("name")) or ("restaurant" if wrong_diet else None)
+                missing = a.get("lat") is None and not a.get("placeless") and not a.get("pinned")
+                if not kind or not (missing or wrong_diet):
                     continue
                 anchor = travel.anchor_for(d["activities"], a.get("time", "12:00"))
                 dest = destination_of(trip, d)
@@ -1564,20 +1571,28 @@ class TripService(TripEcosystem, GuideMixin):
                     dt.date.fromisoformat(d["date"]) if d.get("date") else dt.date.today(),
                     dt.time(*map(int, travel.to_hhmm(travel.to_min(a.get("time", "12:00"))).split(":"))),
                 )
-                pick = travel.pick_swap(await self._places(lat, lng, "food"), kind, when, prefer_veg, taken)
+                pick = travel.pick_swap(await self._food(lat, lng, diet), kind, when, prefer_veg, taken)
                 if pick is None:
                     continue
                 old = a["name"]
+                why = (
+                    f"which doesn't suit a {diet} trip" if wrong_diet else "which isn't on the map (it may have closed)"
+                )
                 taken.add(pick["name"].lower())
                 near = f" {pick['distance_m']} m from {anchor['name']}" if anchor else ""
                 a.update({
                     "name": pick["name"], "place_query": pick["name"], "lat": pick["lat"], "lng": pick["lng"],
                     "label": pick["name"], "swapped_from": old,
-                    "note": f"Instead of {old}, which isn't on the map (it may have closed): a {pick.get('category') or kind}"
+                    "note": f"Instead of {old}, {why}: a {pick.get('category') or kind}"
                             f"{near}. {a.get('note') or ''}".strip()[:300],
                 })  # fmt: skip
                 swaps.append(f"{old} → {pick['name']}")
         return swaps
+
+    async def _food(self, lat: float, lng: float, diet: str | None) -> list[dict[str, Any]]:
+        """Places to eat near a point, without the ones whose name or cuisine is meat or fish on a vegetarian trip."""
+        return [p for p in await self._places(lat, lng, "food")
+                if trip_guide.diet_ok(diet, p.get("name"), p.get("cuisine"))]  # fmt: skip
 
     async def _add_meals(self, trip: dict[str, Any]) -> int:
         """Slot lunch/dinner near where the travellers will be, when a day has none. Returns meals added."""
@@ -1594,7 +1609,9 @@ class TripService(TripEcosystem, GuideMixin):
                     dt.date.fromisoformat(d["date"]) if d.get("date") else dt.date.today(),
                     dt.time(*map(int, hhmm.split(":"))),
                 )
-                pick = travel.pick_meal(await self._places(anchor["lat"], anchor["lng"], "food"), when, prefer_veg)
+                pick = travel.pick_meal(
+                    await self._food(anchor["lat"], anchor["lng"], req.get("diet")), when, prefer_veg
+                )
                 if pick is None:
                     continue
                 note = " · ".join(filter(None, [f"{label.title()} near {anchor['name']}", pick.get("cuisine"),
