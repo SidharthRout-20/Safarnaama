@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+# Not a secret: points the standalone web build at its own API (see the file)
+!web/.env.production
 
 # Python
 .venv/
@@ -22,6 +24,9 @@ web/node_modules/
 web/dist/
 coverage/
 *.log
+
+# Vercel CLI link
+.vercel/
 
 # Editors and OS
 .vscode/

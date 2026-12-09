@@ -1,6 +1,7 @@
 /**
- * Safarnaama's API address. Set VITE_SAFARNAMA_API_URL (e.g. http://127.0.0.1:8100 for a local API); otherwise the
- * deployed backend that serves /api/trips today (the portfolio backend, until Safarnaama's own API is deployed).
+ * Safarnaama's API address. Set VITE_SAFARNAMA_API_URL (e.g. http://127.0.0.1:8100 for a local API, or "/" for the API
+ * on the same address, as Safarnaama's own deployment does in web/.env.production); otherwise the portfolio backend,
+ * which also serves /api/trips for the copy of Safarnaama inside the portfolio site.
  * VITE_API_BASE_URL is honoured too, and so is the portfolio's `npm run dev:local` (mode "localapi" → the backend on
  * this machine), so Safarnaama inside the portfolio always talks to the same backend as everything else.
  */
