@@ -171,7 +171,11 @@ export function StayFinder({ trip, api, dest, destIndex, window: w, tier, tiers,
                     <p>
                       {sample && <span className="block text-[10.5px] font-semibold tracking-wide text-ink-400 uppercase">Sample price</span>}
                       <span className="pc-head block text-[22px] leading-none text-white">{wholeMoney(h.total, h.currency)}</span>
-                      <span className="text-[11.5px] text-ink-400">{shortMoney(h.per_night, h.currency)} a night, all rooms, taxes in</span>
+                      <span className="block text-[11.5px] text-ink-400">
+                        {prices.rooms > 1
+                          ? `${shortMoney(h.per_night, h.currency)} a night for ${prices.rooms} rooms (≈ ${shortMoney(h.per_night / prices.rooms, h.currency)} a room), taxes in`
+                          : `${shortMoney(h.per_night, h.currency)} a night, taxes in`}
+                      </span>
                       {budgetTotal && h.currency === trip.budget?.currency && h.total > budgetTotal && <span className="block text-[11.5px] font-semibold text-amber-300">More than your whole trip budget</span>}
                     </p>
                     {h.book_url ? (
@@ -197,7 +201,7 @@ export function StayFinder({ trip, api, dest, destIndex, window: w, tier, tiers,
         Places from OpenStreetMap contributors; prices, ratings and photos{prices ? ` as of ${new Date(prices.fetched_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''} from LiteAPI by Nuitee{sample ? ' (test connection: real hotels, sample prices)' : ''}.
         {' '}Places without a price: "Prices and reviews" opens Google with your dates. Rooms and prices change until you book; you book on the booking site, never here.
         {prices && !prices.booking_site ? (sample ? ' Booking opens here once real prices are switched on.' : ' Booking opens here once the booking site is connected.') : ''}
-        {prices && !sample ? ' Totals include taxes and fees for all rooms; a booking site’s “from” price is often one room before taxes.' : ''}
+        {prices && !sample ? ' Totals include taxes and fees for all rooms; a booking site’s “from” price is often one room before taxes, so compare it with the price a room.' : ''}
       </p>
     </section>
   )
