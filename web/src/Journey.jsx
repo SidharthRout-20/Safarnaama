@@ -6,8 +6,8 @@
  *                   stamp carrying its real result ("Jaipur, India", "20 activities across 3 days", "18/20 places
  *                   pinned"); and "pack while you wait": tap what you'll need and it drops into the suitcase. Those
  *                   items go onto the trip's packing list when the trip opens (packingWithPicks).
- *   CostDraft     – while the guide works out the costs: a receipt prints line by line, its figures blurred (never a
- *                   number to read before the real ones arrive).
+ *   CostDraft     – while the guide works out the costs: a receipt prints line by line, with placeholder bars where
+ *                   the figures go (no number shows before the real ones arrive).
  *
  * Nothing here is invented: the stamps are the stream's own steps, the elapsed time is real, and when a plan takes
  * longer than usual it says why. Motion follows the reduced-motion setting (MotionConfig reducedMotion="user").
@@ -252,8 +252,8 @@ export function CostDraft({ month }) {
             <motion.p key={label} initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex items-baseline gap-2 font-mono text-[13px]">
               <span>{label}</span>
               <span className="flex-1 border-b border-dotted border-current/40" />
-              {/* blurred on purpose: still being worked out, never a figure to read */}
-              <span className="tabular-nums blur-[3.5px] select-none">₹{String(((tick + i * 13) * 7919 + i * 104729) % 90000 + 10000).replace(/(\d+)(\d{3})$/, '$1,$2')}</span>
+              {/* a placeholder bar, never a number: made-up figures read as a first estimate (audit P1 7) */}
+              <span className="h-2.5 animate-pulse rounded-full bg-current/25" style={{ width: `${3 + ((tick >> 3) + i * 2) % 4}em` }} />
             </motion.p>
           ))}
           <p className="mt-2 h-1 overflow-hidden rounded-full bg-current/10"><span className="sn-printing block h-full w-1/3 rounded-full bg-current/50" /></p>
