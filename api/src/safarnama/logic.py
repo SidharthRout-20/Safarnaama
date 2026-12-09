@@ -603,7 +603,8 @@ def compact_place(i: int, p: dict[str, Any]) -> dict[str, Any]:
             "booking_link": any(link["kind"] in ("booking", "menu", "website") for link in p.get("links", []))}  # fmt: skip
 
 
-ACTIONS = ("add_stop", "save_place", "move_earlier", "open_link")
+ACTIONS = ("add_stop", "save_place", "move_earlier", "open_link", "set_travellers", "extend_trip")
+MAX_DAYS = 14
 
 
 def validate_suggestions(
@@ -622,6 +623,18 @@ def validate_suggestions(
         if action not in ACTIONS:
             continue
         item: dict[str, Any] = {"action": action, "why": str(s.get("why") or "")[:300], "confirm": True}
+        if action == "set_travellers":  # changes costs, rooms and booking links: only a real, different count
+            n = s.get("travellers")
+            if not isinstance(n, int) or not 1 <= n <= 50 or n == (trip.get("party") or {}).get("travellers"):
+                continue
+            out.append({**item, "travellers": n})
+            continue
+        if action == "extend_trip":
+            n = s.get("days")
+            if not isinstance(n, int) or not 1 <= n <= 3 or len(days) + n > MAX_DAYS:
+                continue
+            out.append({**item, "days": n})
+            continue
         if action in ("add_stop", "save_place", "open_link"):
             place = candidates.get(str(s.get("place_ref") or ""))
             if place is None:
@@ -697,4 +710,6 @@ def strip_refs(text: str, candidates: dict[str, dict[str, Any]]) -> str:
     for ref, place in candidates.items():
         text = re.sub(rf"\s*\(\s*{ref}\s*\)", "", text)
         text = re.sub(rf"\b{ref}\b", place["name"], text)
+    # Model-facing bookkeeping that leaked into the text: "(no ref available)", "(ref: none)", "[no ref]"
+    text = re.sub(r"\s*[(\[]\s*(?:no |without |missing )?(?:place[ _])?refs?\b[^)\]]{0,30}[)\]]", "", text, flags=re.I)
     return re.sub(r"[ \t]{2,}", " ", text).strip()

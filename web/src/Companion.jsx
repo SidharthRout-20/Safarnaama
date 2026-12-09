@@ -1,5 +1,5 @@
 /** Travel companion: answers from the real trip context; every suggested action needs a tap to confirm. */
-import { Bot, Clock, ExternalLink, LocateFixed, MapPin, Plus, Send, Bookmark } from 'lucide-react'
+import { Bot, CalendarPlus, Clock, ExternalLink, LocateFixed, MapPin, Plus, Send, Bookmark, Users } from 'lucide-react'
 import { useState } from 'react'
 import { currentPosition } from '@appcore/web/device'
 import { errorText } from '@appcore/web/http'
@@ -55,6 +55,13 @@ export function Companion({ trip, api, onTrip, setNote, onPins }) {
         setNote(`${s.activity} moved to ${s.time}; the day was re-timed and re-checked.`)
       } else if (s.action === 'open_link') {
         return setHandoff({ link: s.link, place: s.place })
+      } else if (s.action === 'set_travellers') {
+        onTrip(await api.update({ travellers: s.travellers }))
+        setNote(`Planning for ${s.travellers} now: costs, rooms and booking links follow.`)
+      } else if (s.action === 'extend_trip') {
+        const out = await api.extend({ days: s.days, ...(s.why ? { ask: s.why.slice(0, 200) } : {}) })
+        onTrip(out.trip)
+        setNote(out.explanation || `Added ${s.days} day${s.days === 1 ? '' : 's'} to the trip.`)
       }
       setDone((d) => ({ ...d, [i]: true }))
     } catch (e) {
@@ -67,7 +74,7 @@ export function Companion({ trip, api, onTrip, setNote, onPins }) {
       <Card>
         <p className="flex items-center gap-2 text-[13px] font-semibold text-white"><Bot className="pa-ink size-4" /> Travel companion</p>
         <p className="mt-1 text-[12.5px] text-ink-400">
-          Answers from your itinerary, local time, stored forecast, budget, bookings and real nearby places. It never books, orders or pays: you confirm every change.
+          Answers from your itinerary, local time, stored forecast, budget, bookings and real nearby places. It can change the trip (who's going, extra days, stops), never books, orders or pays: you confirm every change.
         </p>
         <div className="mt-2 flex flex-wrap gap-1.5">
           {PROMPTS.map((p) => <button key={p} type="button" className="chip" disabled={busy} onClick={() => void ask(p)}>{p}</button>)}
@@ -102,6 +109,8 @@ export function Companion({ trip, api, onTrip, setNote, onPins }) {
                       {s.action === 'save_place' && <>Save <b>{s.place.name}</b></>}
                       {s.action === 'move_earlier' && <>Move <b>{s.activity}</b> from {s.from_time} to {s.time}</>}
                       {s.action === 'open_link' && <>Open <b>{s.place.name}</b>'s site ({s.link.label})</>}
+                      {s.action === 'set_travellers' && <>Plan for <b>{s.travellers} {s.travellers === 1 ? 'person' : 'people'}</b> (now {trip.party?.travellers ?? 'not set'})</>}
+                      {s.action === 'extend_trip' && <>Add <b>{s.days} day{s.days === 1 ? '' : 's'}</b> at the end of the trip and plan {s.days === 1 ? 'it' : 'them'}</>}
                     </p>
                     <p className="text-[12px] text-ink-400">
                       {s.why}
@@ -110,7 +119,7 @@ export function Companion({ trip, api, onTrip, setNote, onPins }) {
                   </div>
                   {done[i] ? <Pill tone="good">done</Pill> : (
                     <button type="button" className="chip !bg-emerald-500/15 !text-emerald-200" onClick={() => void act(s, i)}>
-                      {s.action === 'open_link' ? <ExternalLink className="size-3" /> : s.action === 'save_place' ? <Bookmark className="size-3" /> : <Plus className="size-3" />}
+                      {s.action === 'open_link' ? <ExternalLink className="size-3" /> : s.action === 'save_place' ? <Bookmark className="size-3" /> : s.action === 'set_travellers' ? <Users className="size-3" /> : s.action === 'extend_trip' ? <CalendarPlus className="size-3" /> : <Plus className="size-3" />}
                       {s.action === 'open_link' ? 'Review hand-off' : 'Confirm'}
                     </button>
                   )}

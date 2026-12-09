@@ -23,6 +23,7 @@ from pydantic import Field
 
 from appcore.ai import Lenient, ask_json, clip
 from appcore.docstore import new_id, now_iso
+from safarnama import guide as trip_guide
 from safarnama import logic as trip_logic
 from safarnama import travel
 from safarnama.logic import destination_of
@@ -54,6 +55,8 @@ class Suggestion(Lenient):
     activity_id: str | None = Field(None, max_length=40)
     day: int | None = None
     time: str | None = Field(None, max_length=5)
+    travellers: int | None = None  # set_travellers
+    days: int | None = None  # extend_trip
     why: str = Field("", max_length=300)
 
 
@@ -85,17 +88,26 @@ souvenirs). Never state prices, shops, stock or availability. Reply with JSON:
 {"items": [{"name": str, "kind": "craft"|"food"|"clothing"|"art"|"other", "why": str (1 sentence),
 "search_terms": [short words a shop name or category might contain]}]}"""
 
-COMPANION_SYSTEM = """You are Safarnaama's travel companion. You help a traveller during their trip using ONLY the
-context given: their itinerary, time, weather (with its fetch time), budget, bookings and the CANDIDATE PLACES list
-(real places from OpenStreetMap, each with a ref like "P3"). Rules:
+COMPANION_SYSTEM = """You are Safarnaama's travel companion. You help a traveller before and during their trip using
+ONLY the context given: their itinerary, who is travelling, the dates, time, weather (with its fetch time), what the
+trip will likely cost against the budget, money spent so far, bookings and the CANDIDATE PLACES list (real places from
+OpenStreetMap, each with a ref like "P3"). Rules:
 - Never invent places, ratings, prices, opening hours, availability or bookings. Recommend places only by their ref.
 - Weather facts come only from the context; say how old the forecast is if it is older than 6 hours.
-- You never book, order, pay or message anyone. You may suggest actions; the traveller confirms them.
-- Keep the reply practical and short (<= 120 words), specific to this trip.
+- Money: "cost_estimate" is what the trip will likely cost (low to high) against the budget. When its status is
+  "over" or "tight", never say the budget is fine or ample; say by how much it may go over (both ends of the range).
+  "spent" is only what has been recorded so far.
+- You change the trip only through the actions below, which the traveller confirms with a tap. Never tell them to
+  change something on a booking site or elsewhere when an action here does it: when they say how many are going,
+  suggest "set_travellers"; when they want more days, or something on a date just after the trip, "extend_trip".
+- You never book, order, pay or message anyone.
+- Keep the reply practical and short (<= 120 words), specific to this trip. Never mention refs, ids, or what the
+  context lacks ("no ref available"): just leave it out.
 Actions you may suggest: "add_stop" (place_ref, day, time HH:MM), "save_place" (place_ref),
-"move_earlier" (activity_id, time HH:MM earlier than now planned), "open_link" (place_ref; booking/menu site).
+"move_earlier" (activity_id, time HH:MM earlier than now planned), "open_link" (place_ref; booking/menu site),
+"set_travellers" (travellers: how many are going), "extend_trip" (days: 1-3 more days at the end; why: what for).
 Use place names (not refs) in the reply text. Reply with ONE JSON object: {"reply": str, "suggestions": [{"action": str, "place_ref": str|null,
-"activity_id": str|null, "day": int|null, "time": "HH:MM"|null, "why": str}]}"""
+"activity_id": str|null, "day": int|null, "time": "HH:MM"|null, "travellers": int|null, "days": int|null, "why": str}]}"""
 
 IDEAS_SYSTEM = """Suggest future trips for a traveller based on what they enjoyed on a past trip. Suggest real
 destinations; no prices or dates. Reply with JSON: {"ideas": [{"destination": str, "why": str (1 sentence)}]}"""
@@ -108,6 +120,18 @@ Use null for anything not clearly visible. Never guess an amount."""
 
 def _ts() -> str:
     return dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
+
+
+def _cost_line(trip: dict[str, Any]) -> dict[str, Any] | None:
+    """What the trip will likely cost at its stay level against the budget, as the trip page shows it (None before
+    the guide is made)."""
+    est = trip_guide.estimates(trip)
+    if not est:
+        return None
+    e = est["levels"][est["chosen"]]
+    over = [max(0, e["total"][0] - e["budget"]), max(0, e["total"][1] - e["budget"])] if e.get("budget") else None
+    return {"low": e["total"][0], "high": e["total"][1], "budget": e.get("budget"), "status": e.get("status"),
+            "over_by": over, "stay_level": est["chosen"], "people": e["people"]}  # fmt: skip
 
 
 class TripEcosystem:
@@ -695,7 +719,12 @@ class TripEcosystem:
                 "stops": [{"id": a["id"], "time": a["time"], "name": a["name"], "kind": a["kind"],
                            "pinned": bool(a.get("pinned"))} for a in day["activities"]],
             },
-            "forecast_age_hours": age_h, "budget": {k: budget[k] for k in ("currency", "remaining", "actual_total")},
+            "forecast_age_hours": age_h,
+            "travellers": (trip.get("party") or {}).get("travellers"), "party": (trip.get("party") or {}).get("type"),
+            "dates": {"first": trip["days"][0].get("date"), "last": trip["days"][-1].get("date"), "days": len(trip["days"])},
+            "asked_for_outside_the_dates": trip.get("outside") or [],
+            "cost_estimate": _cost_line(trip),
+            "spent": {k: budget[k] for k in ("currency", "actual_total")}, "budget_total": budget.get("budget_total"),
             "bookings": bookings, "preferences": (trip.get("request") or {}).get("interests"),
         }  # fmt: skip
         history = [f"{m['role']}: {m['text'][:300]}" for m in (trip.get("companion") or [])[-6:]]

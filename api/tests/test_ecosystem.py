@@ -774,3 +774,37 @@ def test_the_geocoder_says_when_it_found_a_whole_country():
 
     hit = asyncio.run(_tools_with(handler).geocode_city("Pakistan", "Pakistan"))
     assert hit["scope"] == "country" and hit["lat"] == 30.0
+
+
+def test_companion_reply_drops_leaked_bookkeeping():
+    text = "Lunch at Fisherman's Wharf (no ref available) is a good stop [no ref], then the beach (ref: none)."
+    assert trip_logic.strip_refs(text, {}) == "Lunch at Fisherman's Wharf is a good stop, then the beach."
+
+
+def test_companion_can_change_the_headcount_and_add_days_but_only_sensibly():
+    trip = {"party": {"travellers": 4}, "days": [{"day": d, "activities": []} for d in range(1, 6)]}
+    raw = [
+        {"action": "set_travellers", "travellers": 3, "why": "You are 3 friends"},
+        {"action": "set_travellers", "travellers": 4, "why": "no change: dropped"},
+        {"action": "set_travellers", "travellers": 0, "why": "nonsense: dropped"},
+        {"action": "extend_trip", "days": 1, "why": "New Year's Eve party in North Goa"},
+        {"action": "extend_trip", "days": 12, "why": "too long: dropped"},
+    ]
+    out = trip_logic.validate_suggestions(raw, {}, trip, None)
+    assert [(s["action"], s.get("travellers"), s.get("days")) for s in out] == [
+        ("set_travellers", 3, None),
+        ("extend_trip", None, 1),
+    ]
+    assert all(s["confirm"] for s in out)  # nothing changes until the traveller taps
+
+
+def test_the_companion_sees_the_cost_estimate_the_trip_page_shows():
+    from safarnama.ecosystem import _cost_line
+    from tests.test_guide import GUIDE
+
+    trip = {"party": {"travellers": 3}, "budget": {"total": 45000}, "guide": GUIDE,
+            "destinations": [{"name": "Lisbon", "start_day": 1, "end_day": 3}],
+            "days": [{"day": d, "activities": []} for d in (1, 2, 3)]}  # fmt: skip
+    line = _cost_line(trip)
+    assert line["status"] in ("over", "tight") and line["over_by"][1] > 0 and line["people"] == 3
+    assert _cost_line({**trip, "guide": None}) is None
