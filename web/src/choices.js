@@ -102,11 +102,32 @@ export const REQUESTS = [
 ]
 
 export const PARTIES = [
-  { id: 'solo', label: 'Just me', travellers: 1 },
-  { id: 'couple', label: 'The two of us', travellers: 2 },
-  { id: 'family', label: 'Family with kids', travellers: 4 },
-  { id: 'friends', label: 'Friends', travellers: 4 },
+  { id: 'solo', label: 'Just me', travellers: 1, adults: 1, kids: 0 },
+  { id: 'couple', label: 'The two of us', travellers: 2, adults: 2, kids: 0 },
+  { id: 'family', label: 'Family with kids', travellers: 4, adults: 2, kids: 2, ask: true },
+  { id: 'friends', label: 'Friends', travellers: 4, adults: 4, kids: 0, ask: true },
 ]
+
+/**
+ * Who is going, in numbers: the count the traveller set ({ adults, kids }) or the party's usual size. Families and
+ * friends are asked (a group of friends is rarely exactly four); the count drives costs, rooms and booking links.
+ */
+export function headcount(party, people) {
+  const p = PARTIES.find((x) => x.id === party) ?? PARTIES[1]
+  const adults = Math.max(1, Math.min(Number(people?.adults ?? p.adults) || p.adults, 20))
+  const kids = p.id === 'family' ? Math.max(0, Math.min(Number(people?.kids ?? p.kids) || 0, 10)) : 0
+  return { adults, kids, travellers: adults + kids }
+}
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+/** "Friends · 3", "Family · 2 adults, 1 kid": the party as chosen, for the planner's summary chips. */
+export function partyLabel(party, people) {
+  const p = PARTIES.find((x) => x.id === party)
+  if (!p) return ''
+  if (!p.ask) return p.label
+  const h = headcount(party, people)
+  return p.id === 'family' ? `Family · ${plural(h.adults, 'adult')}${h.kids ? `, ${plural(h.kids, 'kid')}` : ''}` : `${p.label} · ${h.travellers}`
+}
 
 /** Ways to narrow the list in the first step. */
 export const FILTERS = [
@@ -183,19 +204,25 @@ export function whenOptions(today, idealDays) {
  * The request for the AI planner. Every choice is spelled out (explicit dates, party, pace) so the planner does not
  * have to guess. Stays within the API's 10–1000 character limit.
  */
-export function composePrompt({ dest, when, party, interests = [], requests = [], note = '' }) {
+export function composePrompt({ dest, when, party, people, interests = [], requests = [], note = '' }) {
   const p = PARTIES.find((x) => x.id === party) ?? PARTIES[1]
+  const h = headcount(p.id, people)
   const reqs = REQUESTS.filter((r) => requests.includes(r.id))
   const pace = reqs.find((r) => r.pace)?.pace ?? (interests.includes('relaxed') ? 'relaxed' : 'balanced')
   const end = addDays(when.start, when.days - 1)
   const where = [dest.name, dest.region, dest.country && dest.country !== dest.name ? dest.country : ''].filter(Boolean).join(', ')
-  const who = { solo: 'travelling solo (1 traveller)', couple: 'for a couple (2 travellers)', family: 'for a family with kids (4 travellers)', friends: 'for a group of friends (4 travellers)' }[p.id]  // prettier-ignore
+  const who = {
+    solo: 'travelling solo (1 traveller)',
+    couple: 'for a couple (2 travellers)',
+    family: h.kids ? `for a family with kids: ${plural(h.adults, 'adult')} and ${plural(h.kids, 'kid')} (${h.travellers} travellers)` : `for a family of ${plural(h.adults, 'adult')} (${h.travellers} travellers)`,
+    friends: `for a group of ${h.travellers} friends (${h.travellers} travellers)`,
+  }[p.id]
   const parts = [
     `${when.days} days in ${where}, from ${isoDate(when.start)} to ${isoDate(end)}, ${who}.`,
     interests.length ? `Interests: ${interests.map((i) => (INTERESTS[i] ?? i).toLowerCase()).join(', ')}.` : '',
     `Pace: ${pace}.`,
     reqs.length ? `Special requests: ${reqs.map((r) => r.text).join('; ')}.` : '',
-    p.id === 'family' ? 'Keep it kid-friendly.' : '',
+    p.id === 'family' && h.kids ? 'Keep it kid-friendly.' : '',
     note.trim() ? `Note from the traveller: ${note.trim().slice(0, 300)}` : '',
   ]
   return parts.filter(Boolean).join(' ').slice(0, 1000)

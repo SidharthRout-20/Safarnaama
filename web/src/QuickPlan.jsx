@@ -2,12 +2,12 @@
  * The quick planner: a whole trip in four taps, no typing needed.
  *   1 Where  – six real destinations in season (or "show me others", "surprise me", "somewhere else")
  *   2 When   – this weekend / next week / in two weeks / next month, as real dates (or pick a date)
- *   3 Who    – just me / the two of us / family / friends
+ *   3 Who    – just me / the two of us / family / friends (families and friends say how many)
  *   4 Plan   – the budget first (it shapes the whole plan) and where you start from; then interests, pre-selected
  *              from the destination, and optional special requests
  * The choices become a precise request for the AI planner, which streams its progress and opens the new trip.
  */
-import { ArrowLeft, Baby, CalendarDays, Check, Compass, Dices, Heart, Hourglass, MapPin, Plus, RefreshCw, Search, Sparkles, User, Users, Wand2 } from 'lucide-react'
+import { ArrowLeft, Baby, CalendarDays, Check, Compass, Dices, Heart, Hourglass, MapPin, Minus, Plus, RefreshCw, Search, Sparkles, User, Users, Wand2 } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { navigate } from '@appcore/web/router'
@@ -20,7 +20,7 @@ import { availableExamples } from './examples'
 import { PhotoCredit, photoFor } from './Visuals'
 import { homeCurrency, shortMoney, symbolOf } from './money'
 import { cardColour, usePersonal } from './skin'
-import { composePrompt, customDestination, DESTINATIONS, FILTERS, filterPool, INTERESTS, isoDate, PARTIES, rangeText, REQUESTS, searchDestinations, suggestDestinations, whenOptions } from './choices'
+import { composePrompt, customDestination, DESTINATIONS, FILTERS, filterPool, headcount, INTERESTS, isoDate, PARTIES, partyLabel, rangeText, REQUESTS, searchDestinations, suggestDestinations, whenOptions } from './choices'
 
 export const ACCENT = 'from-amber-400 via-orange-500 to-rose-500'
 const NEXT_STEP = { understand: 'geocode', geocode: 'weather', weather: 'plan', plan: 'map', map: 'meals', meals: 'wellbeing' }
@@ -157,6 +157,7 @@ export function QuickPlan() {
   const [dest, setDest] = useState(preset)
   const [when, setWhen] = useState(null)
   const [party, setParty] = useState(null)
+  const [people, setPeople] = useState(null) // { adults, kids } when the traveller set them
   const [interests, setInterests] = useState(() => preset?.tags.slice(0, 2) ?? [])
   const [requests, setRequests] = useState([])
   const [note, setNote] = useState('')
@@ -200,9 +201,9 @@ export function QuickPlan() {
     } catch {
       /* not remembered */
     }
-    const travellers = PARTIES.find((p) => p.id === party)?.travellers
-    const stayLevel = currency === 'INR' && when ? stayLevelFor(budget, when.days, travellers ?? 2) : null
-    void plan.run(composePrompt({ dest, when, party, interests, requests, note }), {
+    const { travellers } = headcount(party, people)
+    const stayLevel = currency === 'INR' && when ? stayLevelFor(budget, when.days, travellers) : null
+    void plan.run(composePrompt({ dest, when, party, people, interests, requests, note }), {
       party,
       travellers,
       ...(Number(budget) > 0 ? { budget: Number(budget), currency } : {}),
@@ -226,7 +227,7 @@ export function QuickPlan() {
     return (
       <section className="ui-card rounded-3xl border border-white/[0.07] bg-ink-900/60 p-5 sm:p-7">
         <JourneyLoader steps={plan.steps} busy={plan.busy} title={`${when?.days} days in ${dest?.name}`} from={origin.trim().split(',')[0]} to={dest?.name}
-          subtitle={`${when?.range} · ${PARTIES.find((p) => p.id === party)?.label}`} ideas={packIdeas(dest)} packed={packed} setPacked={setPacked} />
+          subtitle={`${when?.range} · ${partyLabel(party, people)}`} ideas={packIdeas(dest)} packed={packed} setPacked={setPacked} />
         <div className="mt-3"><ErrorNote message={plan.error} /></div>
         {!plan.busy && plan.error && (
           <div className="mt-3 flex gap-2">
@@ -261,7 +262,7 @@ export function QuickPlan() {
         <div className="mt-3 flex flex-wrap gap-1.5">
           {dest && <Choice icon={MapPin} onClick={() => go(0)}>{dest.name}</Choice>}
           {when && step > 1 && <Choice icon={CalendarDays} onClick={() => go(1)}>{when.range}</Choice>}
-          {party && step > 2 && <Choice icon={Users} onClick={() => go(2)}>{PARTIES.find((p) => p.id === party)?.label}</Choice>}
+          {party && step > 2 && <Choice icon={Users} onClick={() => go(2)}>{partyLabel(party, people)}</Choice>}
         </div>
       )}
 
@@ -272,11 +273,11 @@ export function QuickPlan() {
             <When today={today} dest={dest} onPick={(w) => (setWhen(w), go(2))} />
           )}
           {step === 2 && (
-            <Who onPick={(p) => (setParty(p), go(3))} selected={party} />
+            <Who onPick={(p, n) => (setParty(p), setPeople(n), go(3))} selected={party} people={people} />
           )}
           {step === 3 && dest && when && party && (
             <div>
-              <BudgetStep budget={budget} setBudget={setBudget} currency={currency} days={when.days} people={PARTIES.find((p) => p.id === party)?.travellers ?? 2} origin={origin} setOrigin={setOrigin} />
+              <BudgetStep budget={budget} setBudget={setBudget} currency={currency} days={when.days} people={headcount(party, people).travellers} origin={origin} setOrigin={setOrigin} />
               <h2 className="pc-head mt-7 text-[18px] font-semibold tracking-tight text-white">Anything special?</h2>
               <p className="mt-1 text-[13.5px] text-ink-400">Optional. We've picked a few from {dest.name}'s strengths; tap to change.</p>
               <ChipGroup label="What it's about">
@@ -505,21 +506,58 @@ function PartyIcon({ id }) {
   return <Icon className="size-5" />
 }
 
-function Who({ onPick, selected }) {
+/** Who's going: one tap for one or two; families and friends then say how many (it sets costs, rooms and links). */
+function Who({ onPick, selected, people }) {
+  const [asking, setAsking] = useState(() => (PARTIES.find((p) => p.id === selected)?.ask ? selected : null))
+  const [count, setCount] = useState(() => headcount(selected ?? 'friends', people))
+  const tap = (p) => {
+    if (!p.ask) return onPick(p.id, null)
+    setCount(headcount(p.id, p.id === selected ? people : null))
+    setAsking(p.id)
+  }
+  const set = (k) => (v) => setCount((c) => ({ ...c, [k]: v }))
   return (
     <div>
       <h2 className="pc-head text-2xl font-semibold tracking-tight text-white">Who's going?</h2>
       <ul className="mt-4 grid grid-cols-2 gap-2.5">
         {PARTIES.map((p) => (
           <li key={p.id}>
-            <button type="button" onClick={() => onPick(p.id)} aria-pressed={selected === p.id}
-              className={`flex w-full flex-col items-start gap-2 rounded-2xl border px-4 py-4 text-left transition pa-hover ${selected === p.id ? 'pa-on' : 'border-white/[0.08] bg-white/[0.02]'}`}>
+            <button type="button" onClick={() => tap(p)} aria-pressed={(asking ?? selected) === p.id}
+              className={`flex w-full flex-col items-start gap-2 rounded-2xl border px-4 py-4 text-left transition pa-hover ${(asking ?? selected) === p.id ? 'pa-on' : 'border-white/[0.08] bg-white/[0.02]'}`}>
               <span aria-hidden className="grid size-10 place-items-center rounded-full bg-white/[0.06] text-white"><PartyIcon id={p.id} /></span>
               <span className="text-[15px] font-semibold text-white">{p.label}</span>
             </button>
           </li>
         ))}
       </ul>
+      {asking && (
+        <div className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4">
+          <p className="text-[15px] font-semibold text-white">How many of you?</p>
+          <div className="mt-3 flex flex-wrap gap-x-6 gap-y-3">
+            {asking === 'family' ? (
+              <>
+                <Stepper label="Adults" value={count.adults} min={1} max={10} onChange={set('adults')} />
+                <Stepper label="Kids" value={count.kids} min={0} max={10} onChange={set('kids')} />
+              </>
+            ) : (
+              <Stepper label="Friends, you included" value={count.adults} min={2} max={20} onChange={set('adults')} />
+            )}
+          </div>
+          <p className="mt-2 text-[12px] text-ink-500">Costs, rooms and the booking links use this. You can change it later on the trip.</p>
+          <Button accent={ACCENT} className="mt-3" onClick={() => onPick(asking, { adults: count.adults, kids: asking === 'family' ? count.kids : 0 })}>Next</Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function Stepper({ label, value, min, max, onChange }) {
+  return (
+    <div role="group" aria-label={label} className="flex items-center gap-2">
+      <span className="text-[13px] text-ink-300">{label}</span>
+      <button type="button" aria-label={`Fewer ${label.toLowerCase()}`} disabled={value <= min} onClick={() => onChange(Math.max(min, value - 1))} className="grid size-8 place-items-center rounded-full bg-white/[0.06] text-white disabled:opacity-40"><Minus className="size-3.5" /></button>
+      <output aria-live="polite" className="pc-head w-7 text-center text-[20px] text-white tabular-nums">{value}</output>
+      <button type="button" aria-label={`More ${label.toLowerCase()}`} disabled={value >= max} onClick={() => onChange(Math.min(max, value + 1))} className="grid size-8 place-items-center rounded-full bg-white/[0.06] text-white disabled:opacity-40"><Plus className="size-3.5" /></button>
     </div>
   )
 }

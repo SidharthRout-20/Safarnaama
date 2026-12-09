@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { composePrompt, customDestination, DESTINATIONS, filterPool, isoDate, PARTIES, REQUESTS, searchDestinations, suggestDestinations, whenOptions } from './choices'
+import { composePrompt, customDestination, DESTINATIONS, filterPool, headcount, isoDate, PARTIES, partyLabel, REQUESTS, searchDestinations, suggestDestinations, whenOptions } from './choices'
 
 const goa = DESTINATIONS.find((d) => d.name === 'Goa')
 const wed = new Date(2026, 10, 18) // Wednesday 18 Nov 2026
@@ -103,5 +103,23 @@ describe('finding a place among many', () => {
       expect(d.days).toBeGreaterThanOrEqual(1)
       if (d.iata) expect(d.iata).toMatch(/^[A-Z]{3}$/)
     }
+  })
+})
+
+describe('headcount', () => {
+  const when = { start: new Date(2026, 11, 26), days: 5 }
+  const goa = { name: 'Goa', country: 'India' }
+  it('uses the count the traveller set, not the party’s usual size', () => {
+    expect(headcount('friends', { adults: 3 })).toEqual({ adults: 3, kids: 0, travellers: 3 })
+    expect(headcount('friends', null).travellers).toBe(4)
+    expect(headcount('family', { adults: 2, kids: 1 }).travellers).toBe(3)
+    expect(headcount('couple', { adults: 5 }).travellers).toBe(5) // a couple is never asked, but a count wins
+  })
+  it('spells the count out for the planner and the summary chip', () => {
+    expect(composePrompt({ dest: goa, when, party: 'friends', people: { adults: 3 } })).toContain('for a group of 3 friends (3 travellers)')
+    expect(composePrompt({ dest: goa, when, party: 'family', people: { adults: 2, kids: 1 } })).toContain('2 adults and 1 kid (3 travellers). ')
+    expect(partyLabel('friends', { adults: 3 })).toBe('Friends · 3')
+    expect(partyLabel('family', { adults: 1, kids: 2 })).toBe('Family · 1 adult, 2 kids')
+    expect(partyLabel('solo')).toBe('Just me')
   })
 })

@@ -24,7 +24,7 @@ import { Summary, TripGlance } from './Overview'
 import './styles/safarnama.css'
 import { Connector, DayCheck, DayHeader, StopDot, useDone } from './DayParts'
 import { DestinationStrip, HeroChip, PhotoCredits, PlaceImage, TripHero } from './Visuals'
-import { ACCENT, ExampleLinks, PlannerWait, QuickPlan, usePlanStream } from './QuickPlan'
+import { ACCENT, ExampleLinks, PlannerWait, QuickPlan, Stepper, usePlanStream } from './QuickPlan'
 import { exampleApi, exampleSlug, loadExample } from './examples'
 import { Handoff, LabelChips } from './parts'
 import { setAwayTrip } from './away'
@@ -424,6 +424,45 @@ function openSection(id) {
   el.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
+/**
+ * Who's travelling, on the trip's hero. The owner can change the count (a group of friends is rarely what the planner
+ * assumed): costs, rooms and booking links follow it.
+ */
+function TravellersChip({ trip, owner, api, keep, setNote, personal }) {
+  const [editing, setEditing] = useState(false)
+  const [n, setN] = useState(2)
+  const [busy, setBusy] = useState(false)
+  const count = Number(trip.party?.travellers) || null
+  const label = `${PARTY_LABEL[trip.party?.type] ?? 'Travellers'}${count ? ` · ${count}` : ''}`
+  if (!owner) return trip.party?.type || count ? <HeroChip><Users className="size-3" /> {label}</HeroChip> : null
+  const chip = personal ? 'pc-chip hover:ring-1 hover:ring-current' : 'inline-flex items-center gap-1 rounded-full bg-[#fff]/15 px-2.5 py-1 text-[11.5px] font-medium text-[#fff] backdrop-blur-md hover:bg-[#fff]/25'
+  if (!editing)
+    return (
+      <button type="button" className={chip} aria-label={`${label}. Change how many are travelling`} onClick={() => (setN(count ?? 2), setEditing(true))}>
+        <Users className="size-3" /> {label} <PencilLine className="size-3 opacity-70" />
+      </button>
+    )
+  const save = async () => {
+    setBusy(true)
+    try {
+      keep(await api.update({ travellers: n }))
+      setEditing(false)
+      setNote(`Planning for ${n} ${n === 1 ? 'person' : 'people'} now: costs, rooms and booking links follow.`)
+    } catch (e) {
+      setNote(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <span className={`${personal ? 'pc-chip' : 'inline-flex items-center gap-2 rounded-2xl bg-ink-950/80 px-3 py-1.5 text-[#fff] backdrop-blur-md'} flex-wrap`}>
+      <Stepper label="Travellers" value={n} min={1} max={50} onChange={setN} />
+      <button type="button" disabled={busy || n === count} onClick={() => void save()} className="rounded-full bg-[#fff] px-3 py-1 text-[12px] font-semibold text-ink-950 disabled:opacity-50">{busy ? 'Saving…' : 'Save'}</button>
+      <button type="button" onClick={() => setEditing(false)} className="text-[12px] opacity-80 hover:opacity-100">Cancel</button>
+    </span>
+  )
+}
+
 function TripScreen({ trip, api, personal, offline, error, setError, note, setNote, live, chat, setChat, pins, setPins, bookingPrefill, setBookingPrefill, keep, copy, spent, setSpent }) {
   // The page ends with room (pb-20) for the floating companion button, so nothing stays hidden under it.
   const owner = trip.role === 'owner'
@@ -452,7 +491,7 @@ function TripScreen({ trip, api, personal, offline, error, setError, note, setNo
         chips={<>
           {trip.days[0]?.date && <HeroChip><CalendarDays className="size-3" /> {dateRange(trip.days[0].date, trip.days.at(-1).date)}</HeroChip>}
           <HeroChip>{trip.days.length} day{trip.days.length === 1 ? '' : 's'}</HeroChip>
-          {trip.party?.type && <HeroChip><Users className="size-3" /> {PARTY_LABEL[trip.party.type] ?? trip.party.type}{trip.party.travellers ? ` · ${trip.party.travellers}` : ''}</HeroChip>}
+          <TravellersChip trip={trip} owner={owner && !offline} api={api} keep={keep} setNote={setNote} personal={personal} />
           {left != null && (
             <button type="button" onClick={() => openSection('g-money')} className={personal ? 'pc-chip hover:ring-1 hover:ring-current' : 'inline-flex items-center gap-1 rounded-full bg-[#fff]/15 px-2.5 py-1 text-[11.5px] font-medium text-[#fff] backdrop-blur-md hover:bg-[#fff]/25'}>
               <WalletIcon className="size-3" /> {left < 0 ? `${shortMoney(-left, money.sum.currency)} over budget` : `${shortMoney(left, money.sum.currency)} to spend`}
