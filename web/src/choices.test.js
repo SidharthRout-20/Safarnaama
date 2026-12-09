@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { composePrompt, customDestination, DESTINATIONS, filterPool, headcount, isoDate, PARTIES, partyLabel, REQUESTS, searchDestinations, suggestDestinations, whenOptions } from './choices'
+import { composePrompt, customDestination, datesProblem, DESTINATIONS, filterPool, headcount, isoDate, PARTIES, partyLabel, rangeText, REQUESTS, searchDestinations, suggestDestinations, whenOptions } from './choices'
 
 const goa = DESTINATIONS.find((d) => d.name === 'Goa')
 const wed = new Date(2026, 10, 18) // Wednesday 18 Nov 2026
@@ -121,5 +121,22 @@ describe('headcount', () => {
     expect(partyLabel('friends', { adults: 3 })).toBe('Friends · 3')
     expect(partyLabel('family', { adults: 1, kids: 2 })).toBe('Family · 1 adult, 2 kids')
     expect(partyLabel('solo')).toBe('Just me')
+  })
+})
+
+describe('Safarnaama quick planner: dates typed by hand', () => {
+  const today = new Date(2026, 11, 9)
+  it('refuses a start date that has passed, and says why', () => {
+    expect(datesProblem('2025-01-01', 10, today)).toMatch(/already passed/)
+    expect(datesProblem('2026-12-09', 3, today)).toBeNull() // today is fine
+  })
+  it('says the 10-day limit instead of cutting 60 days to 10 silently', () => {
+    expect(datesProblem('2027-02-14', 60, today)).toMatch(/up to 10 days/)
+    expect(datesProblem('2027-02-14', 10, today)).toBeNull()
+  })
+  it('shows the year when the trip is not this year', () => {
+    expect(rangeText(new Date(2027, 1, 14), 8, today)).toBe('Sun 14 – Sun 21 Feb 2027')
+    expect(rangeText(new Date(2026, 11, 26), 3, today)).toBe('Sat 26 – Mon 28 Dec')
+    expect(rangeText(new Date(2026, 11, 30), 4, today)).toBe('Wed 30 Dec 2026 – Sat 2 Jan 2027')
   })
 })

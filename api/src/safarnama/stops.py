@@ -292,3 +292,33 @@ def nested_pairs(days: list[dict[str, Any]], town: str = "") -> list[tuple[str, 
             elif inside(a, b, town, same_day=d1 is d2) and foldable(a):
                 out.append(("inside", a["name"], b["name"]))
     return out
+
+
+# ── tidying a planned day ───────────────────────────────────────────────────
+# "Drive to Jatiluwih" (1 h) as a stop of its own, when the route already times that drive: counted twice.
+_DRIVE_STOP = re.compile(
+    r"^(?:drive|driving|travel|transfer|ride|taxi|cab|commute|journey|transit|head|scooter|motorbike)\b.*\bto\b", re.I
+)
+# ...but a leg to or from the airport, a station or a ferry stays: the route can't time a flight or a boat.
+_REAL_LEG = re.compile(
+    r"\b(?:airport|flight|station|ferry|port|harbou?r|jetty|pier|boat|check[- ]?out|depart\w*)\b", re.I
+)
+_CHECK_IN = re.compile(r"^\s*check[- ]?in\b", re.I)
+CHECK_IN_FROM = "14:00"
+
+
+def tidy(acts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A planned day without drive stops the route already times, and with no check-in before rooms are usually
+    ready (14:00): that one becomes a luggage drop."""
+    from safarnama import travel
+
+    out = []
+    for a in acts:
+        name = _plain(a.get("name"))
+        if _DRIVE_STOP.search(name) and not _REAL_LEG.search(f"{name} {a.get('note') or ''}"):
+            continue
+        if _CHECK_IN.search(name) and travel.to_min(a.get("time", "14:00")) < travel.to_min(CHECK_IN_FROM):
+            a = {**a, "name": "Drop bags at your stay", "duration_min": min(int(a.get("duration_min", 30)), 30),
+                 "note": "Rooms are usually ready from 14:00; most stays keep bags until then."}  # fmt: skip
+        out.append(a)
+    return out

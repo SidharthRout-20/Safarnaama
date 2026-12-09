@@ -177,10 +177,29 @@ const pad = (n) => String(n).padStart(2, '0')
 /** Local calendar date as YYYY-MM-DD (not toISOString, which is UTC). */
 export const isoDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
-const fmt = (d, withMonth) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', ...(withMonth ? { month: 'short' } : {}) })
-export const rangeText = (start, days) => {
+const fmt = (d, withMonth, withYear = false) =>
+  [d.toLocaleDateString('en-GB', { weekday: 'short' }), d.getDate(), withMonth && d.toLocaleDateString('en-GB', { month: 'short' }), withYear && d.getFullYear()]
+    .filter(Boolean)
+    .join(' ')
+/** "Sat 14 – Fri 20 Feb"; the year too when the trip isn't this year ("Sun 14 – Sun 21 Feb 2027"). */
+export const rangeText = (start, days, today = new Date()) => {
   const end = addDays(start, days - 1)
-  return days === 1 ? fmt(start, true) : `${fmt(start, start.getMonth() !== end.getMonth())} – ${fmt(end, true)}`
+  const year = end.getFullYear() !== today.getFullYear() || start.getFullYear() !== end.getFullYear()
+  if (days === 1) return fmt(start, true, year)
+  const split = start.getFullYear() !== end.getFullYear()
+  return `${fmt(start, start.getMonth() !== end.getMonth() || split, split)} – ${fmt(end, true, year)}`
+}
+
+export const MAX_TRIP_DAYS = 10
+/** What's wrong with dates typed by hand, in words (null when they're fine): a start in the past, or too many days. */
+export function datesProblem(startIso, days, today = new Date()) {
+  if (!startIso) return null
+  const [y, m, d] = startIso.split('-').map(Number)
+  const start = new Date(y, m - 1, d)
+  const t = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  if (!(start >= t)) return 'That date has already passed. Pick today or a later date.'
+  if (days > MAX_TRIP_DAYS) return `Safarnaama plans up to ${MAX_TRIP_DAYS} days at a time. Plan the first ${MAX_TRIP_DAYS} here, then the rest as a second trip.`
+  return null
 }
 
 /** One-tap date choices. Lengths follow the destination's comfortable stay (weekends are two days). */

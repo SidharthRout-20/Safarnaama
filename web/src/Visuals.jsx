@@ -4,13 +4,70 @@
  * (in the personal space: a palette colour with the initial, like the personal space's cards).
  */
 import { Info } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PHOTOS } from './photos'
 import { cardColour, usePersonal } from './skin'
 
 export const photoFor = (name) => {
   const key = Object.keys(PHOTOS).find((k) => k.toLowerCase() === String(name ?? '').trim().toLowerCase())
   return key ? PHOTOS[key] : null
+}
+
+/** Licences a photo may carry to be shown here (with its credit): Creative Commons, public domain, Free Art. */
+export const FREE_LICENCE = /\b(?:CC|Public domain|PD|FAL)\b/i
+
+const found = new Map() // name → photo | null, for this visit
+/** "File:Ubud_(4981).jpg" from an image URL, plain or a thumbnail (…/thumb/5/5d/Ubud_(4981).jpg/3840px-Ubud_(4981).jpg?…). */
+export function commonsFile(src) {
+  try {
+    const parts = new URL(src).pathname.split('/').filter(Boolean)
+    const at = parts.indexOf('thumb')
+    const name = at >= 0 && parts.length > at + 3 ? parts[at + 3] : parts.at(-1)
+    return name ? `File:${decodeURIComponent(name)}` : null
+  } catch {
+    return null
+  }
+}
+const WIKI_IMAGE = /^https:\/\/(?:upload|thumb)\.wikimedia\.org\//
+/** A photo for a place outside the bundled set: its Wikipedia article's lead image, credited from Wikimedia Commons.
+ * Fetched by the browser (both APIs allow it), once per place per visit; nothing when there's no free image. */
+export async function lookUpPhoto(name, fetcher = fetch) {
+  const key = String(name ?? '').trim().toLowerCase()
+  if (!key) return null
+  if (found.has(key)) return found.get(key)
+  let photo = null
+  try {
+    const page = await fetcher(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(String(name).trim().replace(/ /g, '_'))}`).then((r) => (r.ok ? r.json() : {}))
+    const file = page.type === 'standard' ? commonsFile(page.originalimage?.source ?? page.thumbnail?.source) : null
+    if (file) {
+      const q = new URLSearchParams({ action: 'query', titles: file, prop: 'imageinfo', iiprop: 'url|extmetadata', iiurlwidth: '1280', format: 'json', origin: '*' })
+      const info = await fetcher(`https://en.wikipedia.org/w/api.php?${q}`).then((r) => (r.ok ? r.json() : {}))
+      const ii = Object.values(info.query?.pages ?? {})[0]?.imageinfo?.[0] ?? {}
+      const licence = ii.extmetadata?.LicenseShortName?.value ?? ''
+      const author = String(ii.extmetadata?.Artist?.value ?? '').replace(/<[^>]+>/g, '').trim()
+      if (WIKI_IMAGE.test(ii.thumburl ?? '') && FREE_LICENCE.test(licence))
+        photo = { src: ii.thumburl, landmark: page.title ?? name, author: author.slice(0, 80) || 'unknown', license: licence.slice(0, 40), source: ii.descriptionurl ?? '' }
+    }
+  } catch {
+    return null // offline or blocked: the gradient stays, and the next visit tries again
+  }
+  found.set(key, photo)
+  return photo
+}
+
+/** The bundled photo for a place, else one looked up (null while looking, or when there is none). */
+export function usePlacePhoto(name) {
+  const bundled = photoFor(name)
+  const [looked, setLooked] = useState(null)
+  useEffect(() => {
+    if (bundled || !name) return undefined
+    let alive = true
+    void lookUpPhoto(name).then((p) => alive && setLooked(p))
+    return () => {
+      alive = false
+    }
+  }, [bundled, name])
+  return bundled ?? (looked && looked.landmark ? looked : null)
 }
 
 /** Licence credit for a photo (required by CC BY / BY-SA): author, licence and a link to the source file. */
@@ -43,7 +100,7 @@ export function PhotoCredit({ photo, className = '' }) {
 
 /** A photo, or a warm gradient placeholder for places we have no picture of. */
 export function PlaceImage({ name, className = '', eager = false }) {
-  const photo = photoFor(name)
+  const photo = usePlacePhoto(name)
   const personal = usePersonal()
   if (!photo && personal)
     return (
@@ -52,7 +109,7 @@ export function PlaceImage({ name, className = '', eager = false }) {
       </div>
     )
   if (photo)
-    return <img src={photo.src} alt={`${photo.landmark}, ${name}`} loading={eager ? 'eager' : 'lazy'} decoding="async" className={`size-full object-cover ${className}`} />
+    return <img src={photo.src} alt={photo.landmark === name ? name : `${photo.landmark}, ${name}`} loading={eager ? 'eager' : 'lazy'} decoding="async" className={`size-full object-cover ${className}`} />
   return (
     <div className={`relative size-full bg-gradient-to-br from-amber-400 via-orange-500 to-rose-500 ${className}`}>
       <div className="absolute inset-0 opacity-25 [background:repeating-radial-gradient(circle_at_70%_40%,transparent_0_14px,rgb(255_255_255/0.5)_15px_16px)]" />
@@ -64,7 +121,7 @@ export function PlaceImage({ name, className = '', eager = false }) {
 /** The big banner at the top of a trip: photo of the first destination, title in the travelogue serif. */
 export function TripHero({ trip, chips, actions }) {
   const first = trip.destinations?.[0]?.name ?? trip.city?.name
-  const photo = photoFor(first)
+  const photo = usePlacePhoto(first)
   const personal = usePersonal()
   if (personal) return <PersonalHero trip={trip} chips={chips} actions={actions} first={first} photo={photo} />
   return (
@@ -112,34 +169,43 @@ export function HeroChip({ children, tone }) {
   return <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium backdrop-blur-md ${tones[tone] ?? 'bg-[#fff]/15 text-[#fff]'}`}>{children}</span>
 }
 
-/** Home screen: a slow strip of real places to set the mood (decorative; pauses on hover, off with reduced motion). */
-export function DestinationStrip() {
+/** Home screen: a slow strip of real places. Tap one to plan it. It pauses on hover, while you type in a form, and is
+ * still with reduced motion. The list runs twice for a seamless loop; the second copy is hidden from screen readers. */
+export function DestinationStrip({ onPick }) {
   const items = Object.entries(PHOTOS).slice(0, 18) // a mood strip, not the catalogue: every photo is credited below
   const personal = usePersonal()
+  const tile = (name, i) => ({
+    key: i,
+    type: 'button',
+    onClick: () => onPick?.(name),
+    'aria-label': i < items.length ? `Plan a trip to ${name}` : undefined,
+    'aria-hidden': i >= items.length || undefined,
+    tabIndex: i >= items.length ? -1 : undefined,
+  })
   if (personal)
     return (
-      <div aria-hidden className="relative -mx-4 overflow-hidden py-4 [mask-image:linear-gradient(90deg,transparent,#000_8%,#000_92%,transparent)]">
+      <div className="relative -mx-4 overflow-hidden py-4 [mask-image:linear-gradient(90deg,transparent,#000_8%,#000_92%,transparent)]">
         <div className="pa-drift flex w-max gap-5 py-2">
           {[...items, ...items].map(([name, p], i) => (
-            <figure key={i} className="pc-card m-0 w-32 shrink-0 p-2 sm:w-40" style={{ ...cardColour(i), transform: `rotate(${[-4, 3, -2, 4, -3][i % 5]}deg)` }}>
+            <button {...tile(name, i)} className="pc-card m-0 w-32 shrink-0 cursor-pointer p-2 text-left sm:w-40" style={{ ...cardColour(i), transform: `rotate(${[-4, 3, -2, 4, -3][i % 5]}deg)` }}>
               <img src={p.src} alt="" loading="lazy" decoding="async" className="h-32 w-full rounded-[18px] object-cover sm:h-40" />
-              <figcaption className="pc-head px-1 pt-1.5 pb-0.5 text-[14px] leading-tight">{name}</figcaption>
-            </figure>
+              <span className="pc-head block px-1 pt-1.5 pb-0.5 text-[14px] leading-tight">{name}</span>
+            </button>
           ))}
         </div>
       </div>
     )
   return (
-    <div aria-hidden className="relative -mx-4 overflow-hidden [mask-image:linear-gradient(90deg,transparent,#000_8%,#000_92%,transparent)]">
+    <div className="relative -mx-4 overflow-hidden [mask-image:linear-gradient(90deg,transparent,#000_8%,#000_92%,transparent)]">
       <div className="pa-drift flex w-max gap-3 py-1">
         {[...items, ...items].map(([name, p], i) => (
-          <figure key={i} className="relative h-36 w-28 shrink-0 overflow-hidden rounded-2xl sm:h-44 sm:w-36">
+          <button {...tile(name, i)} className="relative h-36 w-28 shrink-0 cursor-pointer overflow-hidden rounded-2xl text-left transition hover:brightness-110 sm:h-44 sm:w-36">
             <img src={p.src} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
-            <figcaption className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2.5 pt-6 pb-2 text-[11.5px] leading-tight font-medium text-[#fff]">
+            <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2.5 pt-6 pb-2 text-[11.5px] leading-tight font-medium text-[#fff]">
               {name}
               <span className="block text-[10px] font-normal text-[#fff]/75">{p.landmark}</span>
-            </figcaption>
-          </figure>
+            </span>
+          </button>
         ))}
       </div>
     </div>

@@ -88,5 +88,7 @@ describe('stay levels for live prices', () => {
     expect(stayKind({ category: 'guest house', live: { stars: 5 } })).toBe('Hotel')
     expect(stayKind({ category: 'guest house', live: null })).toBe('Guest house')
     expect(stayKind({ category: 'hostel', live: { stars: 0 } })).toBe('Hostel')
+    expect(stayKind({ name: 'KT Kuaya Home Stay', category: 'hotel', live: { stars: 3 } })).toBe('Homestay') // its own name wins
+    expect(stayKind({ name: 'Alila Villas Uluwatu', category: 'hotel' })).toBe('Villa')
   })
 })

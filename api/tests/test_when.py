@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 
+from safarnama import when
 from safarnama.when import outside_dates
 
 GOA = (
@@ -30,3 +31,23 @@ def test_month_names_holidays_and_the_year_turn():
 def test_far_off_dates_and_undated_trips_are_left_alone():
     assert outside_dates("my birthday is 14 March", START, 5) == []  # not a request to travel then
     assert outside_dates("party on the 31st", None, 5) == []
+
+
+# ── nights are not days ─────────────────────────────────────────────────────
+def test_nights_per_leg_become_days_with_one_more_for_leaving():
+    text = ("7 days solo in Bali from 14 Feb 2027, flying from Mumbai: 4 nights in Ubud then 3 in Uluwatu. "
+            "I'm a travel content creator.")  # fmt: skip
+    assert when.nights(text) == [4, 3]
+    assert when.days_for_nights([4, 3], when.nights(text)) == [4, 4]  # 7 nights = 8 days
+
+
+def test_nights_for_one_place_and_other_spellings():
+    assert when.days_for_nights([5], when.nights("5 nights in Goa with friends")) == [6]
+    assert when.nights("three nights at Manali and 2 more in Kasol") == [3, 2]
+    assert when.nights("2 nights in Paris, 3 nights in Rome") == [2, 3]
+
+
+def test_no_nights_no_change():
+    assert when.nights("4 days in Jaipur, forts and food") == []
+    assert when.days_for_nights([3], []) is None
+    assert when.days_for_nights([2, 2, 2], [3, 2]) is None  # nights that don't line up with the legs: left alone

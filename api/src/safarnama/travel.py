@@ -76,8 +76,17 @@ def build_route(acts: list[dict[str, Any]], drive_legs: list[dict[str, float]] |
     }
 
 
+_LIGHT = re.compile(r"sun\s*-?(?:rise|set)|golden[\s-]*hour|blue[\s-]*hour|stargaz", re.I)
+
+
+def light_bound(a: dict[str, Any]) -> bool:
+    """A stop that is about the light (sunrise, sunset, golden hour): its time matters more than the order."""
+    return bool(_LIGHT.search(f"{a.get('name', '')} {a.get('note', '')}"))
+
+
 def retime(acts: list[dict[str, Any]], route: dict[str, Any]) -> list[dict[str, Any]]:
-    """Re-time a day after reordering: each stop starts when the previous one ends plus travel (meals never earlier)."""
+    """Re-time a day after reordering: each stop starts when the previous one ends plus travel (meals and stops
+    about the light, like a sunset viewpoint, never earlier than planned)."""
     if not acts:
         return acts
     travel = {leg["to"]: leg["peak_minutes"] or leg["minutes"] for leg in route.get("legs", [])}
@@ -86,10 +95,67 @@ def retime(acts: list[dict[str, Any]], route: dict[str, Any]) -> list[dict[str, 
         if i:
             clock += travel.get(a["id"], 10)
             clock = math.ceil(clock / 5) * 5
-            if a.get("kind") == "food":
+            if a.get("kind") == "food" or light_bound(a):
                 clock = max(clock, to_min(a.get("time", "12:30")))
         out.append({**a, "time": to_hhmm(clock)})
         clock += int(a.get("duration_min", 60))
+    return out
+
+
+STRAY_KM = 100  # a stop pinned further than this from the day's destination is another place with the same name
+LONELY_KM = 50  # ...or this far from both the destination and every other stop of the day
+
+
+def drop_strays(acts: list[dict[str, Any]], centre: tuple[float, float] | None) -> list[str]:
+    """Unpin stops the map placed somewhere else ("Warung Bambu" in Uluwatu matched a Jakarta neighbourhood): their
+    Directions would send the traveller there. The stop stays, without a pin. Returns the names unpinned."""
+    if centre is None or centre[0] is None:
+        return []
+    pinned = located(acts)
+    out = []
+    for a in pinned:
+        here = (a["lat"], a["lng"])
+        from_centre = km_between(here, centre)
+        others = [km_between(here, (b["lat"], b["lng"])) for b in pinned if b is not a and b.get("lat") is not None]
+        lonely = len(others) >= 2 and min(others) > LONELY_KM
+        if from_centre > STRAY_KM or (from_centre > LONELY_KM and lonely):
+            a.update({"lat": None, "lng": None, "label": None, "unpinned": "far"})
+            a.pop("bbox", None)
+            out.append(a.get("name", ""))
+    return out
+
+
+def _leg_minutes(a: dict[str, Any], b: dict[str, Any]) -> int:
+    """Travel time between two stops by straight-line estimate (walk short hops, drive the rest); 10 min unknown."""
+    if a.get("lat") is None or b.get("lat") is None:
+        return 10
+    km = km_between((a["lat"], a["lng"]), (b["lat"], b["lng"])) * 1.3
+    return max(1, round(km / WALK_KMH * 60) if km <= WALK_MAX_KM else round(km / 25 * 60))
+
+
+def settle(acts: list[dict[str, Any]], fixed_id: str) -> list[dict[str, Any]] | None:
+    """The day after one stop was given a new time by hand: that stop keeps it, and only what now collides moves.
+    Stops before it that would run into it go after it (in their order); later stops start when the previous one ends
+    plus travel, never earlier than they were. None when the day no longer fits before midnight."""
+    fixed = next((a for a in acts if a.get("id") == fixed_id), None)
+    if fixed is None:
+        return acts
+    start = to_min(fixed.get("time", "09:00"))
+    others = sorted((a for a in acts if a is not fixed), key=lambda a: to_min(a.get("time", "09:00")))
+    before, after = [], []
+    for a in others:
+        ends = to_min(a.get("time", "09:00")) + int(a.get("duration_min", 60)) + _leg_minutes(a, fixed)
+        (before if ends <= start else after).append(a)
+    # keep the stops before as they are (they fit), then cascade from the fixed stop
+    out = [dict(a) for a in before] + [dict(fixed)]
+    clock = start + int(fixed.get("duration_min", 60))
+    prev = fixed
+    for a in after:
+        t = max(to_min(a.get("time", "09:00")), math.ceil((clock + _leg_minutes(prev, a)) / 5) * 5)
+        if t + int(a.get("duration_min", 60)) > 24 * 60:
+            return None
+        out.append({**a, "time": to_hhmm(t)})
+        clock, prev = t + int(a.get("duration_min", 60)), a
     return out
 
 
@@ -266,6 +332,30 @@ def pick_meal(places: list[dict[str, Any]], when: dt.datetime, prefer_veg: bool)
 
     candidates = [p for p in places if p.get("group") == "food" and is_open(p.get("opening_hours"), when) is not False]
     return min(candidates, key=score, default=None)
+
+
+# A business the plan names: when the map can't find it, it may well have closed (Hubud Coworking in Ubud did).
+_CAFE_LIKE = re.compile(r"\b(?:caf[eé]s?|coffee|co-?working|cowork\w*|espresso|roaster[sy]?|bakery|patisserie)\b", re.I)
+_EATERY = re.compile(r"\b(?:restaurants?|warung|bistro|eatery|kitchen|diner|deli|brasserie|dhaba|trattoria|"
+                     r"pizzeria|canteen|bar|pub|grill|tavern|izakaya|cantina|food\s*court)\b", re.I)  # fmt: skip
+
+
+def business_kind(name: str | None) -> str | None:
+    """ "cafe" for a café or coworking space (an editing block works in either), "restaurant" for an eatery the plan
+    names, None for anything else (sights aren't swapped: a temple missing from the map is still there)."""
+    if _CAFE_LIKE.search(name or ""):
+        return "cafe"
+    return "restaurant" if _EATERY.search(name or "") else None
+
+
+def pick_swap(places: list[dict[str, Any]], kind: str, when: dt.datetime, prefer_veg: bool,
+              taken: set[str]) -> dict[str, Any] | None:  # fmt: skip
+    """A real, open place of the same kind for a stop the map couldn't find: cafés for a café or coworking stop."""
+    pool = [p for p in places if p.get("name", "").lower() not in taken]
+    if kind == "cafe":
+        cafes = [p for p in pool if p.get("category") == "cafe"]
+        pool = cafes or pool
+    return pick_meal(pool, when, prefer_veg)
 
 
 # A food stop already covers a meal when it's named for it ("Lunch at…") or sits near the usual time.

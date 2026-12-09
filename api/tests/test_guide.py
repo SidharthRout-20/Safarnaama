@@ -451,3 +451,47 @@ def test_a_map_search_that_did_not_answer_asks_to_retry_instead_of_saying_the_pl
     with TestClient(app) as c:
         text, _ = _plan(c, owner(c), "3 days in Lahore, from 2030-05-01, for a couple")
         assert "event: error" in text and "try again in a minute" in text and "Couldn't find" not in text
+
+
+# ── diet and animal welfare in the food list ────────────────────────────────
+def test_a_vegetarian_trip_never_gets_duck_or_a_usually_meaty_plate():
+    from safarnama.guide import diet_ok, diet_safe
+
+    assert not diet_ok("vegetarian", "Bebek Betutu", "Slow-cooked duck in Balinese spices")
+    assert not diet_ok("vegetarian", "Nasi campur", "Rice with a little of everything")
+    assert diet_ok("vegetarian", "Tofu satay", "Grilled tofu with peanut sauce")  # the veg version says so
+    assert diet_ok("vegetarian", "Pisang goreng", "Banana fritters")
+    assert diet_ok(None, "Bebek Betutu", "duck")  # no diet asked: nothing filtered
+    assert not diet_ok("vegan", "Paneer tikka", "")
+    data = {
+        "destinations": [
+            {"food": [{"dish": "Bebek Betutu", "what": "duck"}, {"dish": "Jaje Bali", "what": "rice cakes"}]}
+        ]
+    }
+    assert diet_safe(data, "vegetarian") == 1 and [f["dish"] for f in data["destinations"][0]["food"]] == ["Jaje Bali"]
+
+
+def test_civet_coffee_is_never_suggested():
+    from safarnama.guide import humane
+
+    data = {"destinations": [{"food": [{"dish": "Traditional Luwak Coffee", "what": "civet coffee"}],
+                              "things": [{"name": "Coffee plantation tour", "what": "taste kopi luwak"},
+                                         {"name": "Tegenungan Waterfall", "what": "swim"}]}]}  # fmt: skip
+    assert humane(data) == 2
+    assert data["destinations"][0]["food"] == [] and [t["name"] for t in data["destinations"][0]["things"]] == [
+        "Tegenungan Waterfall"
+    ]
+
+
+def test_the_visa_note_links_to_the_official_entry_site_without_stating_fees():
+    from safarnama.guide import border, with_entry_site
+
+    data: dict = {}
+    border(data, "India", "Indonesia")
+    b = data["border"]
+    assert b["source"]["url"] == "https://evisa.imigrasi.go.id/" and "change" in b["note"]
+    assert "₹" not in b["note"] and "IDR" not in b["note"]  # no invented fee
+    old = {"border": {"level": "info", "from": "India", "to": "Thailand", "note": "check visa and entry rules"}}
+    assert with_entry_site(old)["border"]["source"]["url"] == "https://www.thaievisa.go.th/"
+    border(data, "India", "Atlantis")
+    assert "source" not in data["border"]  # no official site known: no link, never a guess

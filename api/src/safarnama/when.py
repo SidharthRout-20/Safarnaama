@@ -86,3 +86,46 @@ def outside_dates(text: str | None, start: dt.date | None, days: int) -> list[di
         if 0 < gap <= NEAR_DAYS:
             out.setdefault(d, said)
     return [{"date": d.isoformat(), "said": said, "after": d > end} for d, said in sorted(out.items())]
+
+
+# ── nights: "4 nights in Ubud then 3 in Uluwatu" is 7 nights, so 8 days ──────
+_NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+_N = r"(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)"
+_NIGHTS = re.compile(rf"\b{_N}\s*(?:nights?|nts?)\b", re.I)
+# "... then 3 in Uluwatu", "..., 2 more at Canggu": a count after a stated number of nights, without the word
+_MORE = re.compile(rf"^\s*(?:,|;|\+|and|then|&|followed by)\s*(?:then\s+)?{_N}\s+(?:more\s+)?(?:in|at)\b", re.I)
+
+
+def _n(word: str) -> int:
+    return int(word) if word.isdigit() else _NUM[word.lower()]
+
+
+def nights(text: str | None) -> list[int]:
+    """The nights the request gives, in order ("4 nights in Ubud then 3 in Uluwatu" → [4, 3]); [] when it gives none.
+    Nights are what people count when they book stays: a trip of N nights has N + 1 days (the last is for leaving)."""
+    out: list[int] = []
+    for m in _NIGHTS.finditer(text or ""):
+        out.append(_n(m.group(1)))
+        rest = (text or "")[m.end() :]
+        place = re.match(
+            r"\s+(?:in|at)\s+[\w' .-]{2,40}?(?=\s*(?:,|;|\+|\band\b|\bthen\b|&|\bfollowed\b|$))", rest, re.I
+        )
+        tail = rest[place.end() :] if place else rest
+        while more := _MORE.match(tail):
+            out.append(_n(more.group(1)))
+            tail = tail[more.end() :]
+            place = re.match(r"\s+[\w' .-]{2,40}?(?=\s*(?:,|;|\+|\band\b|\bthen\b|&|\bfollowed\b|\.|$))", tail, re.I)
+            tail = tail[place.end() :] if place else tail
+    return [n for n in out if 0 < n <= 30]
+
+
+def days_for_nights(legs: list[int], nights_said: list[int]) -> list[int] | None:
+    """Days per leg from the nights the request gave: each leg its nights, the last one day more for leaving.
+    `legs` are the days the model read per leg; None when the nights don't line up with them."""
+    if not nights_said:
+        return None
+    if len(legs) == 1:
+        return [sum(nights_said) + 1]
+    if len(nights_said) != len(legs):
+        return None
+    return [*nights_said[:-1], nights_said[-1] + 1]

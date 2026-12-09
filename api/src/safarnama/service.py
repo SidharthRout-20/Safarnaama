@@ -33,7 +33,7 @@ from pydantic import Field, field_validator, model_validator
 from appcore.ai import Lenient, ask_json
 from appcore.docstore import DocStore, new_id
 from appcore.llm.router import CALL_TAGS
-from safarnama import alerts, stops, travel, when
+from safarnama import alerts, stops, sun, travel, when
 from safarnama import logic as trip_logic
 from safarnama.capacity import Capacity
 from safarnama.ecosystem import TripEcosystem
@@ -96,6 +96,8 @@ class TripRequest(Lenient):
     people: int | None = Field(None, ge=1, le=50)  # how many are travelling, when the request says ("4 friends")
     budget_total: float | None = Field(None, gt=0, le=100_000_000)  # the whole trip's budget, when it says
     budget_currency: str | None = None  # ISO code of that budget ("INR" for ₹)
+    origin: str | None = Field(None, max_length=80)  # where the traveller sets off from ("flying from Mumbai")
+    diet: str | None = Field(None, max_length=40)  # a diet the request asks for ("vegetarian"), never assumed
 
     @field_validator("people", "budget_total", mode="before")
     @classmethod
@@ -105,6 +107,12 @@ class TripRequest(Lenient):
         except ValueError:
             return None
         return None if n is None or n <= 0 else n
+
+    @field_validator("origin", "diet", mode="before")
+    @classmethod
+    def _text(cls, v: Any) -> Any:
+        v = str(v).strip() if v is not None else ""
+        return v[:80] if v and v.lower() not in ("null", "none", "n/a", "unknown") else None
 
     @field_validator("budget_currency", mode="before")
     @classmethod
@@ -327,7 +335,9 @@ otherwise []),
 "broad": str|null, "people": int|null (how many are travelling, only if the request says: "4 friends" = 4,
 "family of 4" = 4, "for two"/"a couple" = 2, "solo" = 1), "budget_total": number|null (the whole trip's budget if the
 request gives one; a per-person or per-day figure only if it says so, then multiplied out), "budget_currency": ISO
-code|null ("INR" for ₹ or Rs, "USD" for $)}. Today is {today}.
+code|null ("INR" for ₹ or Rs, "USD" for $), "origin": str|null (the city the traveller sets off or flies from, only
+if the request says: "flying from Mumbai" = "Mumbai"), "diet": str|null (only a diet the request asks for:
+"vegetarian", "vegan", "jain", "halal", "eggetarian"...)}. Today is {today}.
 "party" is "friends" when they say friends, "family" with children or family, "couple" for two partners.
 If the traveller names a whole COUNTRY (e.g. "Pakistan", "Japan", "Vietnam") or a very large region (e.g. "Rajasthan",
 "Kerala", "Scandinavia") instead of a city or town, choose for them: destination = the best-known city to visit there
@@ -355,7 +365,17 @@ Rules:
   "best in town"): that isn't known.
 - For famous sights with long queues or limited entry, suggest arriving at opening time.
 - Never repeat a place on two days.
-- Don't invent arrival or departure times, flights or airport stops: plan the days at the destination.
+- Day 1 is the arrival day: unless the request says when they arrive, start it with "Arrive and check in" around
+  13:00-14:00 and keep the rest light (no sunrise stop on day 1). The last day ends by early afternoon with "Check out
+  and leave". Never invent flight numbers or exact flight times.
+- Check-in at a stay is usually from 14:00: before then, write "Drop bags at your stay" instead of a check-in.
+- Light (use the SUN times given; they matter most for photography, sunrise or sunset interests): a sunrise spot is
+  reached 20-30 min before sunrise; sunrise treks and hikes set off 2-3 hours before sunrise to reach the top in time;
+  sunset spots run from about an hour before sunset until it sets (and face west: a west-facing coast is a sunset
+  place, not a sunrise one); "golden hour" means the hour after sunrise or before sunset, never midday. Busy photo
+  spots (rice terraces, waterfalls) are best early, before the crowds and the harsh midday light. Dinner goes after
+  sunset, never over it. Shows held at a sunset venue usually start around sunset: say to check the show time.
+- Weather and season tips only from the Weather and CLIMATE lines given; never guess a season.
 - An excursion far out of town (an hour or more each way, e.g. river rafting, a distant viewpoint) needs most of a
   day: don't squeeze it into an afternoon after city sights.
 - Keep it compact: at most 6 stops a day and notes under 140 characters.
@@ -709,6 +729,38 @@ class Tools:
             hit |= _area_box(bb[0], bb[2], bb[1], bb[3])
         return _near(hit, near)
 
+    async def climate(self, lat: float, lng: float, first: str, days: int) -> str | None:
+        """What the same dates were like last year (Open-Meteo's free history archive), in words: "rain on 6 of 8 days
+        (94 mm in all), highs 29–31°C". For trips beyond the forecast: February in Bali is the wet season, and the
+        planner and the traveller should know it rather than guess. None if the archive has nothing."""
+        start = dt.date.fromisoformat(first)
+        try:
+            start = start.replace(year=start.year - 1)
+        except ValueError:  # 29 February
+            start = start.replace(year=start.year - 1, day=28)
+        r = await self.client.get(
+            "https://archive-api.open-meteo.com/v1/archive",
+            params={
+                "latitude": lat,
+                "longitude": lng,
+                "start_date": start.isoformat(),
+                "end_date": (start + dt.timedelta(days=max(1, days) - 1)).isoformat(),
+                "daily": "precipitation_sum,temperature_2m_max",
+                "timezone": "auto",
+            },  # fmt: skip
+            timeout=httpx.Timeout(10, connect=5),
+        )
+        daily = (r.json().get("daily") or {}) if r.status_code == 200 else {}
+        rain = [x for x in daily.get("precipitation_sum") or [] if x is not None]
+        highs = [x for x in daily.get("temperature_2m_max") or [] if x is not None]
+        if not rain:
+            return None
+        wet = sum(1 for x in rain if x >= 1)
+        text = f"rain on {wet} of {len(rain)} days ({round(sum(rain))} mm in all)"
+        if highs:
+            text += f", highs {round(min(highs))}–{round(max(highs))}°C"
+        return text + (". Plan an indoor or covered backup for each outdoor shoot." if wet >= len(rain) / 2 else "")
+
     async def forecast(self, lat: float, lng: float, tz: str | None) -> dict[str, dict[str, Any]]:
         r = await self.client.get(
             "https://api.open-meteo.com/v1/forecast",
@@ -1006,6 +1058,7 @@ class TripService(TripEcosystem, GuideMixin):
         budget: float | None = None,
         currency: str | None = None,
         stay_level: str | None = None,
+        origin: str | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         def step(name: str, detail: str) -> dict[str, Any]:
             return {"event": "step", "step": name, "detail": detail}
@@ -1020,10 +1073,24 @@ class TripService(TripEcosystem, GuideMixin):
             TripRequest,
             task="tripweaver.understand",
         )
+        heads_up = []  # what was changed from the request, said in the first step rather than silently
         if req.start_date and req.start_date < today:
+            heads_up.append(f"{req.start_date:%d %b %Y} has already passed, so this plans from today")
             req = req.model_copy(update={"start_date": today})
+        if (asked := max((int(n) for n in re.findall(r"\b(\d{1,3})\s*days?\b", prompt)), default=0)) > 10:
+            heads_up.append(f"Safarnaama plans up to 10 days at a time: these are the first 10 of your {asked}")
         if party:
             req = req.model_copy(update={"party": party})
+        if origin and origin.strip():
+            req = req.model_copy(update={"origin": origin.strip()[:80]})  # typed in the quick planner: it wins
+        # "4 nights in Ubud then 3 in Uluwatu": 8 days (models often read nights as days)
+        legs_now = req.legs if len(req.legs) >= 2 else []
+        if by_nights := when.days_for_nights([leg.days for leg in legs_now] or [req.days], when.nights(prompt)):
+            if legs_now:
+                legs_now = [leg.model_copy(update={"days": n}) for leg, n in zip(legs_now, by_nights, strict=True)]
+                req = req.model_copy(update={"legs": legs_now, "days": min(10, sum(by_nights))})
+            else:
+                req = req.model_copy(update={"days": min(10, by_nights[0])})
         # What the request itself says, unless the traveller chose it explicitly (the quick planner sends both).
         travellers = travellers or (int(req.people) if req.people else None)
         if budget is None and req.budget_total:
@@ -1033,16 +1100,31 @@ class TripService(TripEcosystem, GuideMixin):
             broad = req.country  # "3 days in Pakistan" read as Lahore without saying so: say so
         if broad and broad.lower() == req.destination.strip().lower():
             broad = ""  # the model kept the country itself: the map check below catches it
-        yield step(
+        legs = req.stops()
+        req = req.model_copy(update={"days": sum(leg.days for leg in legs)})
+        said = when.nights(prompt)
+        where = " → ".join(f"{leg.destination} ({leg.days - (1 if said and i == len(legs) - 1 else 0)} night"
+                           f"{'s' if leg.days - (1 if said and i == len(legs) - 1 else 0) != 1 else ''})"
+                           if said else leg.destination for i, leg in enumerate(legs))  # fmt: skip
+        understood = [
+            f"{req.days} days" + (f" ({sum(said)} nights)" if said else "") + f" in {where}",
+            *([f"from {req.start_date:%a %d %b %Y}"] if req.start_date else []),
+            *([f"setting off from {req.origin}"] if req.origin else []),
+            *([req.party] if req.party else []),
+            *([req.diet] if req.diet else []),
+            req.pace,
+        ]
+        ev = step(
             "understand",
             (f"{broad} is a whole {'country' if req.country and same_country(broad, req.country) else 'region'}: "
              f"planning around {req.destination} · " if broad else "")
-            + f"{req.days} days in {req.destination} · {req.pace}"
-            + (f" · from {req.start_date}" if req.start_date else ""),
+            + "We understood: " + " · ".join(understood)
+            + "".join(f". Heads-up: {h}" for h in heads_up),
         )  # fmt: skip
+        if req.origin:
+            ev["origin"] = req.origin
+        yield ev
 
-        legs = req.stops()
-        req = req.model_copy(update={"days": sum(leg.days for leg in legs)})
         destinations: list[dict[str, Any]] = []
         first_day = 1
         for leg in legs:
@@ -1080,22 +1162,43 @@ class TripService(TripEcosystem, GuideMixin):
             for i, (d, w) in enumerate(zip(dates, wx, strict=True))
             if w
         ]
+        climate = None
+        if dates and dates[0] and not known:  # no forecast for these dates: what the same dates were like last year
+            try:
+                climate = await self.tools.climate(city["lat"], city["lng"], dates[0], req.days)
+            except Exception:  # noqa: BLE001 - optional: plan without it
+                logger.info("climate unavailable")
         yield step(
             "weather",
             "; ".join(known[:4]) + ("…" if len(known) > 4 else "")
             if known
+            else f"No forecast yet for these dates. Last year on the same dates: {climate}"
+            if climate
             else "No forecast for these dates (too far ahead or no date given)",
         )
-
+        sun_lines = []
+        for i, d in enumerate(dates):
+            place = dest_for_day[i + 1]
+            if d and (s := sun.sun_times(place["lat"], place["lng"], dt.date.fromisoformat(d), place.get("timezone"))):
+                sun_lines.append(f"Day {i + 1} sunrise {s['sunrise']}, sunset {s['sunset']}")
         route_text = "; ".join(
             f"Days {d['start_day']}-{d['end_day']}: {d['name']}, {d.get('country')}" for d in destinations
-        )
+        ) + (f" ({sum(said)} nights; the last day is for leaving)" if said else "")
         plan_prompt = (
             f"Destination: {route_text}\nDays: {req.days}\nStart: {req.start_date or 'flexible'}\n"
             f"Interests: {', '.join(req.interests) or 'general sightseeing'}\nPace: {req.pace}\nTravellers: {req.travellers or 'n/a'}\n"
             f"Weather: {'; '.join(known) or 'unknown'}\n"
             f"Dates: {'; '.join(f'Day {i + 1} = {d} ({dt.date.fromisoformat(d).strftime("%A")})' for i, d in enumerate(dates) if d) or 'flexible'}\n"
             + (f"NOT ON THESE DATES: {'; '.join(f'{o["said"]} ({o["date"]})' for o in outside)}\n" if outside else "")
+            + (f"SUN: {'; '.join(sun_lines)}\n" if sun_lines else "")
+            + (f"CLIMATE (the same dates last year): {climate}\n" if climate else "")
+            + (f"Setting off from: {req.origin} (day 1 is the arrival day)\n" if req.origin else "")
+            + (
+                f"DIET: {req.diet}. Every meal, dish and food stop follows it strictly (vegetarian: no meat, fish, "
+                "seafood or dishes usually made with them).\n"
+                if req.diet
+                else ""
+            )
             + "\n"
             + (
                 f"Budget: {currency or ''} {budget:,.0f} for the whole trip, about {currency or ''} "
@@ -1119,6 +1222,8 @@ class TripService(TripEcosystem, GuideMixin):
 
         near = {n: ((d["lat"], d["lng"]), d["name"]) for n, d in dest_for_day.items()}
         days = await self._locate(plan.days[: req.days], (city["lat"], city["lng"]), city["name"], near)
+        for d in days:
+            d["activities"] = stops.tidy(d["activities"])  # no drive stops the route already times, no 10:30 check-in
         folded = stops.fold_nested(days, city["name"])  # "Anamudi Peak" is seen inside "Eravikulam National Park"
         found = sum(1 for d in days for a in d["activities"] if a.get("lat") is not None)
         total = sum(len(d["activities"]) for d in days)
@@ -1131,9 +1236,12 @@ class TripService(TripEcosystem, GuideMixin):
             d["weather"] = wx[i] if i < len(wx) else None
             d["destination"] = dest_for_day.get(d["day"], city)["id"]
         draft = {"request": req.model_dump(mode="json"), "city": city, "destinations": destinations, "days": days}
+        swaps = await self._swap_missing(draft)
         meals = await self._add_meals(draft)
-        yield step("meals", f"{meals} meal stop{'s' if meals != 1 else ''} added near your route" if meals
-                   else "Meals already planned (or no restaurant data nearby)")  # fmt: skip
+        yield step("meals", (f"{meals} meal stop{'s' if meals != 1 else ''} added near your route" if meals
+                             else "Meals already planned (or no restaurant data nearby)")
+                   + (f" · {len(swaps)} place{'s' if len(swaps) != 1 else ''} the map can't find (maybe closed) "
+                      f"swapped for open ones nearby" if swaps else ""))  # fmt: skip
         await self._enrich(draft, retime=True)
         warn = sum(1 for d in days for x in d.get("insights", []) if x["level"] == "warn")
         drive = sum((d.get("route") or {}).get("drive_min", 0) for d in days)
@@ -1146,6 +1254,7 @@ class TripService(TripEcosystem, GuideMixin):
             {"id": trip_id, "request": req.model_dump(mode="json"), "prompt": prompt, "title": plan.title, "summary": plan.summary,
              "tips": plan.tips, "city": city, "destinations": destinations, "days": days, "version": 1, "history": [],
              "weather_updated_at": weather_at, "folded": folded, "outside": outside,
+             **({"climate": climate} if climate else {}),
              **({"stay_level": stay_level} if stay_level else {}),
              **self.new_trip_fields(owner, req, country=city.get("country"), travellers=travellers, budget=budget, currency=currency)},
         )  # fmt: skip
@@ -1254,7 +1363,7 @@ class TripService(TripEcosystem, GuideMixin):
         near = {d["day"]: ((dest := destination_of(trip, d))["lat"], dest["lng"]) for d in trip["days"]}
         names = {d["day"]: destination_of(trip, d)["name"] for d in trip["days"]}
         located = {
-            d["day"]: d
+            d["day"]: {**d, "activities": stops.tidy(d["activities"])}
             for d in await self._locate(
                 changed, (city["lat"], city["lng"]), city["name"], {n: (near[n], names[n]) for n in near}
             )
@@ -1281,6 +1390,7 @@ class TripService(TripEcosystem, GuideMixin):
                 )
             else:
                 days.append({**d, "changed": False})
+        await self._swap_missing({**trip, "days": days}, only_days=set(located))
         await self._enrich({**trip, "days": days}, retime=True)
         history = [*trip.get("history", []), {"version": trip.get("version", 1), "event": event, "explanation": result.explanation,
                                               "days_changed": sorted(located), "at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds")}][-10:]  # fmt: skip
@@ -1316,6 +1426,7 @@ class TripService(TripEcosystem, GuideMixin):
         changes: dict[str, Any] = {
             "days": [*days, *new],
             "request": {**(trip.get("request") or {}), "days": len(days) + n},
+            "title": trip_logic.recount(trip.get("title") or "", len(days) + n),
             "outside": when.outside_dates(trip.get("prompt"), start, len(days) + n),
             **({"destinations": dests} if dests else {}),
         }
@@ -1386,7 +1497,10 @@ class TripService(TripEcosystem, GuideMixin):
                 logger.info("air quality unavailable")
 
         async def one(d: dict[str, Any]) -> None:
-            aqi = aqi_by.get(destination_of(trip, d).get("id"), {})
+            dest = destination_of(trip, d)
+            aqi = aqi_by.get(dest.get("id"), {})
+            if strays := travel.drop_strays(d["activities"], (dest.get("lat"), dest.get("lng"))):
+                logger.info("unpinned %d stop(s) the map placed far from the day's destination", len(strays))
             stops = travel.located(d["activities"])
             legs = None
             if len(stops) >= 2:
@@ -1402,6 +1516,11 @@ class TripService(TripEcosystem, GuideMixin):
             if d.get("date") in aqi:
                 d["weather"] = {**(d.get("weather") or {}), "aqi": aqi[d["date"]]}
             d["insights"] = travel.insights(d, req.get("travellers"), req.get("pace", "balanced"))
+            if d.get("date") and dest.get("lat") is not None:
+                d["sun"] = sun.sun_times(
+                    dest["lat"], dest["lng"], dt.date.fromisoformat(d["date"]), dest.get("timezone")
+                )
+                d["insights"] += sun.light_insights(d["activities"], d["sun"])
             for a in d["activities"]:
                 a["labels"] = trip_logic.stop_labels(a, d)
             d["issues"] = trip_logic.validate_day(d)
@@ -1416,10 +1535,51 @@ class TripService(TripEcosystem, GuideMixin):
             logger.info("nearby search unavailable")
             return []
 
+    async def _swap_missing(self, trip: dict[str, Any], only_days: set[int] | None = None) -> list[str]:
+        """A café, coworking space or restaurant the plan names that the map can't find may have closed: swap it for
+        a real one of the same kind nearby (OpenStreetMap), keeping its time and what it was for. A stop with no
+        such place nearby stays as it is, without a pin. Returns "old → new" for each swap."""
+        req = trip.get("request") or {}
+        prefer_veg = any(w in " ".join([*(req.get("interests") or []), req.get("diet") or ""]).lower()
+                         for w in ("vegetarian", "vegan", "veg", "jain"))  # fmt: skip
+        taken = {a["name"].lower() for d in trip["days"] for a in d["activities"]}
+        swaps = []
+        for d in trip["days"]:
+            if only_days is not None and d["day"] not in only_days:
+                continue
+            for a in d["activities"]:
+                kind = travel.business_kind(a.get("name"))
+                if a.get("lat") is not None or a.get("placeless") or a.get("pinned") or not kind:
+                    continue
+                anchor = travel.anchor_for(d["activities"], a.get("time", "12:00"))
+                dest = destination_of(trip, d)
+                lat, lng = (anchor["lat"], anchor["lng"]) if anchor else (dest.get("lat"), dest.get("lng"))
+                if lat is None:
+                    continue
+                when = dt.datetime.combine(
+                    dt.date.fromisoformat(d["date"]) if d.get("date") else dt.date.today(),
+                    dt.time(*map(int, travel.to_hhmm(travel.to_min(a.get("time", "12:00"))).split(":"))),
+                )
+                pick = travel.pick_swap(await self._places(lat, lng, "food"), kind, when, prefer_veg, taken)
+                if pick is None:
+                    continue
+                old = a["name"]
+                taken.add(pick["name"].lower())
+                near = f" {pick['distance_m']} m from {anchor['name']}" if anchor else ""
+                a.update({
+                    "name": pick["name"], "place_query": pick["name"], "lat": pick["lat"], "lng": pick["lng"],
+                    "label": pick["name"], "swapped_from": old,
+                    "note": f"Instead of {old}, which isn't on the map (it may have closed): a {pick.get('category') or kind}"
+                            f"{near}. {a.get('note') or ''}".strip()[:300],
+                })  # fmt: skip
+                swaps.append(f"{old} → {pick['name']}")
+        return swaps
+
     async def _add_meals(self, trip: dict[str, Any]) -> int:
         """Slot lunch/dinner near where the travellers will be, when a day has none. Returns meals added."""
-        prefer_veg = any(w in " ".join((trip.get("request") or {}).get("interests") or []).lower()
-                         for w in ("vegetarian", "vegan", "veg"))  # fmt: skip
+        req = trip.get("request") or {}
+        prefer_veg = any(w in " ".join([*(req.get("interests") or []), req.get("diet") or ""]).lower()
+                         for w in ("vegetarian", "vegan", "veg", "jain"))  # fmt: skip
         added = 0
         for d in trip["days"]:
             for label, hhmm in travel.meal_gaps(d["activities"]):

@@ -101,8 +101,10 @@
 .pa-drift {
   animation: pa-drift 60s linear infinite;
 }
-.pa-drift:hover {
-  animation-play-state: paused;
+.pa-drift:hover,
+.pa-drift:focus-within,
+[data-product='safarnama']:has(:is(input, textarea, select):focus) .pa-drift {
+  animation-play-state: paused; /* still while you pick a tile or type in the planner */
 }
 @media (prefers-reduced-motion: reduce) {
   .pa-drift {

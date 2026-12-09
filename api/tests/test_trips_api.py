@@ -109,3 +109,142 @@ def test_typed_request_keeps_group_size_and_budget(settings):
         trip = c.get(f"/api/trips/{listed['id']}", headers=h).json()
         assert trip["party"] == {"type": "friends", "travellers": 4}
         assert trip["budget"]["total"] == 40000 and trip["budget"]["currency"] == "INR"
+
+
+def test_free_text_keeps_origin_nights_and_diet(settings):
+    """'flying from Mumbai: 4 nights in Ubud then 3 in Uluwatu … Vegetarian': 8 days (4 + 4), the trip starts from
+    Mumbai, and the planner is told the diet. The model read the nights as 7 days; the trip doesn't."""
+    from fastapi.testclient import TestClient
+
+    from safarnama.main import create_app
+    from tests.conftest import PLAN, TRIP_REQ, ScriptedLLM
+
+    seen: list[str] = []
+
+    class Reader(ScriptedLLM):
+        RULES = [("Extract a trip request", {**TRIP_REQ, "destination": "Ubud", "days": 7, "origin": "Mumbai",
+                                             "diet": "vegetarian", "party": "solo",
+                                             "legs": [{"destination": "Ubud", "days": 4},
+                                                      {"destination": "Uluwatu", "days": 3}]}),
+                 ("travel planner", PLAN)]  # fmt: skip
+
+        async def complete(self, system, messages, *, short=False):
+            seen.append(str(messages))
+            return await super().complete(system, messages, short=short)
+
+    prompt = ("7 days solo in Bali from 14 Feb 2030, flying from Mumbai: 4 nights in Ubud then 3 in Uluwatu. "
+              "Vegetarian.")  # fmt: skip
+    with TestClient(create_app(settings, llm_factory=lambda _: Reader(), tools=FakeTools())) as c:
+        h = {"X-Trip-Owner": c.post("/api/trips/owner").json()["token"]}
+        events = parse_sse(c.post("/api/trips/plan", json={"prompt": prompt}, headers=h).text)
+        understand = next(d for e, d in events if e == "step" and d["step"] == "understand")
+        assert understand["origin"] == "Mumbai"
+        assert understand["detail"].startswith("We understood: 8 days (7 nights)") and "Mumbai" in understand["detail"]
+        trip = events[-1][1]["trip"]
+        assert trip["request"]["days"] == 8 and [leg["days"] for leg in trip["request"]["legs"]] == [4, 4]
+        assert trip["request"]["origin"] == "Mumbai" and trip["request"]["diet"] == "vegetarian"
+        assert [(d["start_day"], d["end_day"]) for d in trip["destinations"]] == [(1, 4), (5, 8)]
+        plan_prompt = next(m for m in seen if "Destination:" in m)
+        assert "Setting off from: Mumbai" in plan_prompt and "DIET: vegetarian" in plan_prompt
+
+
+def test_a_typed_starting_point_wins(app_client):
+    c = app_client
+    c.headers["X-Trip-Owner"] = c.post("/api/trips/owner").json()["token"]
+    events = parse_sse(c.post("/api/trips/plan", json={"prompt": "2 days in Lisbon", "origin": "Pune"}).text)
+    assert events[-1][1]["trip"]["request"]["origin"] == "Pune"
+
+
+def test_a_cafe_the_map_cannot_find_is_swapped_for_an_open_one(settings):
+    """'Hubud Coworking Space' (closed) isn't on the map: the editing block moves to a real café nearby, same time."""
+    from fastapi.testclient import TestClient
+
+    from safarnama.main import create_app
+    from tests.conftest import PLAN, ScriptedLLM
+
+    plan = {**PLAN, "days": [{"day": 1, "theme": "Edit day", "activities": [
+        {"time": "09:00", "name": "Castelo de São Jorge", "place_query": "Castelo de São Jorge Lisbon", "kind": "outdoor"},
+        {"time": "13:30", "name": "Hubud Coworking Space", "place_query": "Hubud Ubud", "kind": "indoor",
+         "duration_min": 240, "note": "Edit videos"}]}, PLAN["days"][1]]}  # fmt: skip
+
+    class Planner(ScriptedLLM):
+        RULES = [*ScriptedLLM.RULES[:1], ("travel planner", plan)]
+
+    class Missing(FakeTools):
+        async def geocode_place(self, query, near):
+            return None if "hubud" in query.lower() else await super().geocode_place(query, near)
+
+        async def nearby(self, lat, lng, group, radius=900):
+            return [{"name": "Seniman Coffee", "group": "food", "category": "cafe", "lat": lat + 0.002, "lng": lng,
+                     "distance_m": 220, "cuisine": "coffee", "veg": False, "opening_hours": None}]  # fmt: skip
+
+    with TestClient(create_app(settings, llm_factory=lambda _: Planner(), tools=Missing())) as c:
+        h = {"X-Trip-Owner": c.post("/api/trips/owner").json()["token"]}
+        events = parse_sse(c.post("/api/trips/plan", json={"prompt": "2 days in Lisbon"}, headers=h).text)
+        day1 = events[-1][1]["trip"]["days"][0]["activities"]
+        swapped = next(a for a in day1 if a.get("swapped_from"))
+        assert swapped["name"] == "Seniman Coffee" and swapped["swapped_from"] == "Hubud Coworking Space"
+        assert swapped["lat"] is not None and swapped["duration_min"] == 240 and "may have closed" in swapped["note"]
+        assert not any(a["name"] == "Hubud Coworking Space" for a in day1)
+
+
+def test_a_past_date_and_too_many_days_are_said_not_silently_changed(settings):
+    from fastapi.testclient import TestClient
+
+    from safarnama.main import create_app
+    from tests.conftest import PLAN, TRIP_REQ, ScriptedLLM
+
+    class Reader(ScriptedLLM):
+        RULES = [
+            ("Extract a trip request", {**TRIP_REQ, "start_date": "2025-01-01", "days": 10}),
+            ("travel planner", PLAN),
+        ]
+
+    with TestClient(create_app(settings, llm_factory=lambda _: Reader(), tools=FakeTools())) as c:
+        h = {"X-Trip-Owner": c.post("/api/trips/owner").json()["token"]}
+        events = parse_sse(
+            c.post("/api/trips/plan", json={"prompt": "60 days in Lisbon from 1 Jan 2025"}, headers=h).text
+        )
+        detail = next(d for e, d in events if e == "step" and d["step"] == "understand")["detail"]
+        assert "01 Jan 2025 has already passed" in detail and "first 10 of your 60" in detail
+
+
+def test_a_view_only_link_shows_the_plan_but_no_votes_money_or_edits(app_client):
+    c = app_client
+    owner = {"X-Trip-Owner": c.post("/api/trips/owner").json()["token"]}
+    trip = parse_sse(c.post("/api/trips/plan", json={"prompt": "2 days in Lisbon"}, headers=owner).text)[-1][1]["trip"]
+    first = trip["days"][0]["activities"][0]
+    member = {"X-Trip-Share": c.get(f"/api/trips/{trip['id']}", headers=owner).json()["share_key"]}
+    c.post(
+        f"/api/trips/{trip['id']}/votes", json={"activity_id": first["id"], "voter": "Asha", "value": 1}, headers=member
+    )
+    key = c.post(f"/api/trips/{trip['id']}/share/view", headers=owner).json()["view_key"]
+    viewer = {"X-Trip-Share": key}
+
+    seen = c.get(f"/api/trips/{trip['id']}", headers=viewer).json()
+    assert seen["role"] == "viewer" and seen["days"][0]["activities"]
+    assert "budget" not in seen and "share_key" not in seen and "view_key" not in seen
+    assert all("votes" not in a for d in seen["days"] for a in d["activities"])
+    assert c.get(f"/api/trips/{trip['id']}/places", headers=viewer).status_code == 200  # reading is fine
+    vote = c.post(
+        f"/api/trips/{trip['id']}/votes", json={"activity_id": first["id"], "voter": "X", "value": 1}, headers=viewer
+    )
+    assert vote.status_code == 403 and "view-only" in vote.json()["detail"]
+    assert c.get(f"/api/trips/{trip['id']}/budget", headers=viewer).status_code == 403
+    assert c.post(f"/api/trips/{trip['id']}/expenses", json={"amount": 5, "currency": "EUR", "category": "food"},
+                  headers=viewer).status_code == 403  # fmt: skip
+    assert c.post(f"/api/trips/{trip['id']}/share/view", headers=owner).json()["view_key"] == key  # made once
+
+
+def test_link_previews_show_a_shared_trip_and_leak_nothing_without_its_key(app_client):
+    c = app_client
+    owner = {"X-Trip-Owner": c.post("/api/trips/owner").json()["token"]}
+    trip = parse_sse(c.post("/api/trips/plan", json={"prompt": "2 days in Lisbon"}, headers=owner).text)[-1][1]["trip"]
+    key = c.get(f"/api/trips/{trip['id']}", headers=owner).json()["share_key"]
+    shared = c.get(f"/api/trips/{trip['id']}/preview", params={"share": key}).text
+    assert 'property="og:title" content="Lisbon long weekend · Safarnaama"' in shared
+    assert "2 days in Lisbon" in shared and f"/{trip['id']}?share={key}" in shared
+    bare = c.get(f"/api/trips/{trip['id']}/preview").text  # no key: the site's own tags only
+    assert "Lisbon" not in bare and 'content="Safarnaama · Plan, book and keep every journey"' in bare
+    evil = c.get(f"/api/trips/{trip['id']}/preview", params={"share": '"><script>x</script>'}).text
+    assert "<script>x" not in evil

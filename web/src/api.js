@@ -93,6 +93,7 @@ export function tripApi(id) {
     remove: () => t('DELETE'),
     copy: () => t('POST', '/copy'),
     rotateShare: () => t('POST', '/share/rotate'),
+    shareView: () => t('POST', '/share/view'),
     addDestination: (body) => t('POST', '/destinations', body),
     replan: (event, days) => t('POST', '/replan', { event, ...(days?.length ? { days } : {}) }),
     extend: (body) => t('POST', '/extend', body),

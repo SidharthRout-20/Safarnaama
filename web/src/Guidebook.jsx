@@ -23,7 +23,7 @@ import { ErrorNote, inputClass, Spinner } from '@appcore/web/ui'
 import { useDone } from './DayParts'
 import { CostDraft } from './Journey'
 import { costsById, dayCost, foodIcon, inPlan, LEVELS, lightestDay, rangeText, STOP_ICON, THING_TYPES, TRAVEL_ICON, weatherIcon } from './guideKit'
-import { dateRange } from './logic'
+import { dateRange, isMoment, safeLink } from './logic'
 import { shortMoney } from './money'
 import { cardColour } from './skin'
 import { StayFinder, StayLinks } from './Stays'
@@ -59,19 +59,21 @@ function useGuide(api, trip, canMake) {
       setState((s) => ({ ...s, status: 'error', error: errorText(e) }))
     }
   }, [api])
+  const tripOrigin = trip?.request?.origin
   useEffect(() => {
     let alive = true
     api.guide()
       .then((r) => alive && setState({ guide: r.guide, estimate: r.estimate, live: r.live, status: 'ready', error: null }))
       .catch((e) => {
         if (!alive) return
-        if (e?.status === 404 && canMake) void make(safe(() => localStorage.getItem(ORIGIN_KEY)) || undefined)
+        // The trip's own starting point ("flying from Mumbai") wins over one remembered from an earlier trip.
+        if (e?.status === 404 && canMake) void make(tripOrigin ? undefined : safe(() => localStorage.getItem(ORIGIN_KEY)) || undefined)
         else setState((s) => ({ ...s, status: e?.status === 404 ? 'none' : 'error', error: e?.status === 404 ? null : errorText(e) }))
       })
     return () => {
       alive = false
     }
-  }, [api, trip.version, canMake, make])
+  }, [api, trip.version, canMake, make, tripOrigin])
   return { ...state, make, set: (r) => setState({ guide: r.guide, estimate: r.estimate, live: r.live, status: 'ready', error: null }) }
 }
 
@@ -289,6 +291,11 @@ function DayCarousel({ trip, guide, cur, people }) {
   const [open, setOpen] = useState(null)
   const [done, toggleDone] = useDone(trip.id)
   const [map, setMap] = useState(false)
+  const mapRef = useRef(null)
+  // Opening the map below the cards: bring it into view (it's ~850 px down on a phone).
+  useEffect(() => {
+    if (map) mapRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'nearest' })
+  }, [map, reduce])
   const costs = useMemo(() => costsById(guide), [guide])
   const go = (i) => {
     const n = Math.max(0, Math.min(trip.days.length - 1, i))
@@ -314,6 +321,7 @@ function DayCarousel({ trip, guide, cur, people }) {
         {trip.days.map((d, i) => {
           const cost = dayCost(d, costs, people)
           const left = d.activities.filter((a) => !done.has(a.id)).length
+          const places = d.activities.filter((a) => !isMoment(a)).length // counted as the day editor counts them
           return (
             <article key={d.day} className="pc-card w-[min(86vw,400px)] shrink-0 snap-center p-4 sm:p-5" style={{ ...cardColour(i), transform: `rotate(${tilt(i) * 0.6}deg)` }}>
               <div className="flex items-start justify-between gap-2">
@@ -323,7 +331,7 @@ function DayCarousel({ trip, guide, cur, people }) {
                 </div>
                 {d.weather?.tmax != null && <span className="pc-chip shrink-0 text-[14px]"><Icon of={weatherIcon(d.weather)} className="size-4" /> {Math.round(d.weather.tmax)}°</span>}
               </div>
-              <p className="mt-1 text-[12px] font-semibold opacity-80">{d.activities.length} stops{cost.max > 0 ? ` · tickets ${rangeText(cost, cur)} for ${people}` : ''}{left === 0 && d.activities.length ? ' · all done' : ''}</p>
+              <p className="mt-1 text-[12px] font-semibold opacity-80">{places} stop{places === 1 ? '' : 's'}{cost.max > 0 ? ` · tickets ${rangeText(cost, cur)} for ${people}` : ''}{left === 0 && d.activities.length ? ' · all done' : ''}</p>
               <ol className="mt-3 space-y-1.5">
                 {d.activities.map((a) => {
                   const isOpen = open === a.id
@@ -342,6 +350,7 @@ function DayCarousel({ trip, guide, cur, people }) {
                       {isOpen && (
                         <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="overflow-hidden px-3 pb-3">
                           {a.note && <p className="text-[12.5px] leading-snug font-medium opacity-90">{a.note}</p>}
+                          <StopFacts a={a} day={d} />
                           <div className="mt-2 flex flex-wrap gap-1.5">
                             <button type="button" onClick={() => toggleDone(a.id)} aria-pressed={isDone} className="pc-pill inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-semibold"><Check className="size-3.5" /> {isDone ? 'Done' : 'Mark done'}</button>
                             {a.lat != null && <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${a.lat},${a.lng}`)}`} target="_blank" rel="noopener noreferrer" className="pc-pill inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-semibold"><ExternalLink className="size-3.5" /> Directions</a>}
@@ -358,7 +367,7 @@ function DayCarousel({ trip, guide, cur, people }) {
         })}
       </div>
       {map && c && (
-        <div className="h-[340px] overflow-hidden rounded-[26px] border border-white/[0.07]">
+        <div ref={mapRef} className="h-[340px] scroll-mt-24 overflow-hidden rounded-[26px] border border-white/[0.07]">
           <Suspense fallback={<div className="grid size-full place-items-center"><Spinner label="Loading the map…" /></div>}>
             <TripMap center={[c.lat, c.lng]} days={trip.days.map((d) => ({ day: d.day, activities: d.activities }))} activeDay={trip.days[at]?.day ?? null} focus={null} onSelect={() => {}} extra={[]} />
           </Suspense>
@@ -366,6 +375,18 @@ function DayCarousel({ trip, guide, cur, people }) {
       )}
     </div>
   )
+}
+
+/** The facts Safarnaama knows about a stop, in one line: when, how long, the day's light, and map status. */
+function StopFacts({ a, day }) {
+  const facts = [
+    a.kind === 'outdoor' && day.sun && `Sunrise ${day.sun.sunrise} · sunset ${day.sun.sunset}`,
+    a.labels?.length && a.labels.map((l) => l.text).join(' · '),
+    a.opening_hours && `Hours: ${a.opening_hours}`,
+    a.lat == null && !isMoment(a) && (a.unpinned === 'far' ? 'The map placed this in another city, so it has no pin: search it by name' : 'Not on the map yet: search it by name before you go'),
+  ].filter(Boolean)
+  if (!facts.length) return null
+  return <p className="mt-1 text-[11.5px] leading-snug font-medium opacity-75">{facts.join(' · ')}</p>
 }
 
 function AddButton({ trip, owner, item, placed, busy, onAdd }) {
@@ -471,7 +492,13 @@ function Around({ trip, people, guide, cur, canMake, onOrigin, making }) {
         <p className="pc-head text-[18px] text-white">Getting there</p>
         {guide.border && (
           <p role="note" className={`mt-2 flex gap-2 rounded-xl px-3 py-2 text-[12.5px] ${guide.border.level === 'warn' ? 'border border-amber-400/40 bg-amber-400/[0.08] text-amber-100' : 'border border-white/[0.08] text-ink-300'}`}>
-            {guide.border.level === 'warn' ? <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-400" /> : <Globe className="mt-0.5 size-4 shrink-0" />} {guide.border.note}
+            {guide.border.level === 'warn' ? <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-400" /> : <Globe className="mt-0.5 size-4 shrink-0" />}
+            <span>
+              {guide.border.note}
+              {safeLink(guide.border.source?.url) && (
+                <> <a href={guide.border.source.url} target="_blank" rel="noopener noreferrer" className="font-semibold underline underline-offset-2">Official site: {guide.border.source.label} <ExternalLink className="inline size-3" /></a></>
+              )}
+            </span>
           </p>
         )}
         {guide.getting_there?.length ? (

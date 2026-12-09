@@ -150,7 +150,15 @@ export const lightestDay = (trip) => [...trip.days].sort((a, b) => a.activities.
 /** What kind of stay a place is, without contradicting itself: a mapped "guest house" the hotel search rates 3 stars
  * or more is shown as a hotel (both sources describe one place; the star rating is the hotel's own). */
 const KIND_LABEL = { hotel: 'Hotel', 'guest house': 'Guest house', hostel: 'Hostel', motel: 'Motel', apartment: 'Apartment', chalet: 'Chalet', 'alpine hut': 'Mountain hut' }
+// What a stay calls itself wins: "KT Kuaya Home Stay" is a homestay whatever list it came from.
+const NAMED_KIND = [
+  [/\bhome\s?stays?\b/i, 'Homestay'], [/\bguest\s?houses?\b/i, 'Guest house'], [/\bhostels?\b/i, 'Hostel'],
+  [/\bvillas?\b/i, 'Villa'], [/\bresorts?\b/i, 'Resort'], [/\b(?:apartments?|suites)\b/i, 'Apartment'],
+  [/\b(?:lodge|inn|cottages?|bungalows?)\b/i, 'Lodge'], [/\bcamps?\b/i, 'Camp'],
+]
 export function stayKind(place) {
+  const named = NAMED_KIND.find(([re]) => re.test(place.name ?? ''))
+  if (named) return named[1]
   if ((place.live?.stars ?? 0) >= 3 && place.category !== 'hotel') return 'Hotel'
   return KIND_LABEL[place.category] ?? 'Stay'
 }

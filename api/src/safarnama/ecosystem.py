@@ -32,7 +32,8 @@ if TYPE_CHECKING:
     from appcore.docstore import DocStore
 
 logger = logging.getLogger(__name__)
-OWNER_ONLY = ("share_key", "companion", "checklists", "owner")
+OWNER_ONLY = ("share_key", "view_key", "companion", "checklists", "owner")
+VIEWER_HIDDEN = ("budget", "outside", "history")  # a view-only link (followers) doesn't show the money
 MAX_FILE_BYTES = 1_000_000  # travel documents: small PDFs / photos, stored in the existing database (no paid storage)
 MAX_CHILDREN = 300  # per collection per trip
 
@@ -93,6 +94,7 @@ ONLY the context given: their itinerary, who is travelling, the dates, time, wea
 trip will likely cost against the budget, money spent so far, bookings and the CANDIDATE PLACES list (real places from
 OpenStreetMap, each with a ref like "P3"). Rules:
 - Never invent places, ratings, prices, opening hours, availability or bookings. Recommend places only by their ref.
+- When "diet" is set (e.g. vegetarian), every food suggestion and dish you name must suit it.
 - Weather facts come only from the context; say how old the forecast is if it is older than 6 hours.
 - Money: "cost_estimate" is what the trip will likely cost (low to high) against the budget. When its status is
   "over" or "tight", never say the budget is fine or ample; say by how much it may go over (both ends of the range).
@@ -184,8 +186,21 @@ class TripEcosystem:
         if role != "owner":
             for k in OWNER_ONLY:
                 out.pop(k, None)
+        if role == "viewer":
+            for k in VIEWER_HIDDEN:
+                out.pop(k, None)
         out["role"] = role
         out["phase"] = trip_logic.phase(trip, dt.date.today())
+        if out.get("title") and trip.get("days"):
+            out["title"] = trip_logic.recount(out["title"], len(trip["days"]))  # "5-Day Adventure" with 6 days
+        # Copies, so nothing below changes the stored trip. A view-only link shows no votes (who voted what).
+        hidden = ("votes",) if role == "viewer" else ()
+        out["days"] = [{**d, "activities": [{k: v for k, v in a.items() if k not in hidden} for a in d.get("activities") or []]}
+                       for d in trip.get("days") or []]  # fmt: skip
+        # Trips saved before the far-pin check: never show (or give Directions to) a pin in another city.
+        for d in out["days"]:
+            dest = destination_of(trip, d) if trip.get("city") or trip.get("destinations") else {}
+            travel.drop_strays(d["activities"], (dest.get("lat"), dest.get("lng")))
         if "destinations" not in out and trip.get("city"):
             out["destinations"] = [{**trip["city"], "id": None, "start_day": 1, "end_day": len(trip.get("days", []))}]
         return out
@@ -371,7 +386,12 @@ class TripEcosystem:
             if key in changes:
                 a[key] = changes[key]
         if "time" in changes:
-            d["activities"].sort(key=lambda x: travel.to_min(x.get("time", "09:00")))
+            # The new time is kept; whatever now collides with it moves (never two stops at once).
+            settled = travel.settle(d["activities"], a["id"])
+            if settled is None:
+                raise HTTPException(422, f"At {changes['time']} the rest of the day no longer fits before midnight. "
+                                         "Pick an earlier time or move a stop to another day.")  # fmt: skip
+            d["activities"] = settled
         await self._refresh_days(trip, [d])
         return self._save_trip(trip, {"days": trip["days"]})
 
@@ -620,6 +640,10 @@ class TripEcosystem:
         out = trip_logic.budget_summary(trip.get("budget"), expenses)
         out["rates"] = sorted({f"1 {e['fx']['from']} = {e['fx']['rate']} {e['fx']['to']} ({e['fx']['source']}, {e['fx']['date']})"
                                for e in expenses if e.get("fx") and e["fx"].get("source") != "same currency"})  # fmt: skip
+        # Abroad, the money in people's hands: the wallet shows it beside the budget's and takes spends in it.
+        dest = (trip.get("destinations") or [trip.get("city") or {}])[0]
+        local = trip_logic.currency_for(dest.get("country"), fallback="")
+        out["local_currency"] = local if local and local != out["currency"] else None
         return out
 
     async def scan_receipt(self, image: bytes, mime: str) -> dict[str, Any]:
@@ -726,6 +750,7 @@ class TripEcosystem:
             "cost_estimate": _cost_line(trip),
             "spent": {k: budget[k] for k in ("currency", "actual_total")}, "budget_total": budget.get("budget_total"),
             "bookings": bookings, "preferences": (trip.get("request") or {}).get("interests"),
+            "diet": (trip.get("request") or {}).get("diet"),
         }  # fmt: skip
         history = [f"{m['role']}: {m['text'][:300]}" for m in (trip.get("companion") or [])[-6:]]
         prompt = (f"CONTEXT:\n{clip(str(context), 6000)}\n\nCANDIDATE PLACES:\n{listing}\n\n"

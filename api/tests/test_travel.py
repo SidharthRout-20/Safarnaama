@@ -83,3 +83,102 @@ def test_meal_gaps_and_picking_a_nearby_restaurant():
     when = dt.datetime(2030, 5, 7, 13, 0)
     assert travel.pick_meal(places, when, prefer_veg=False)["name"] == "Bistro"
     assert [p["name"] for p in travel.filter_places(places, open_at=when)] == ["Snack", "Bistro"]
+
+
+# ── a time set by hand: the day settles around it ───────────────────────────
+def _stop(i: str, t: str, dur: int, lat: float = -8.5, lng: float = 115.26, kind: str = "outdoor") -> dict:
+    return {"id": i, "name": i, "time": t, "duration_min": dur, "lat": lat, "lng": lng, "kind": kind}
+
+
+def test_settle_moves_what_collides_with_the_new_time():
+    # Campuhan Ridge at 06:30; Tegalalang (11 km away) moved from 11:15 to 06:30: both at 06:30 before the fix.
+    day = [_stop("campuhan", "06:30", 90), _stop("cafe", "09:00", 60), _stop("tegalalang", "06:30", 120, -8.43, 115.28)]
+    out = travel.settle(day, "tegalalang")
+    times = {a["id"]: a["time"] for a in out}
+    assert times["tegalalang"] == "06:30"  # the traveller's time is kept
+    assert [a["id"] for a in out][0] == "tegalalang"
+    starts = [(travel.to_min(a["time"]), travel.to_min(a["time"]) + a["duration_min"]) for a in out]
+    assert all(b[0] >= a[1] for a, b in zip(starts, starts[1:], strict=False))  # no two stops at once
+    assert travel.to_min(times["campuhan"]) >= travel.to_min("08:30") + travel._leg_minutes(day[2], day[0])
+
+
+def test_settle_keeps_stops_that_still_fit_and_never_moves_later_ones_earlier():
+    day = [_stop("a", "07:00", 60), _stop("b", "14:00", 60), _stop("c", "18:00", 60)]
+    out = travel.settle(day, "b")
+    assert [(a["id"], a["time"]) for a in out] == [("a", "07:00"), ("b", "14:00"), ("c", "18:00")]
+
+
+def test_settle_refuses_a_day_that_runs_past_midnight():
+    assert travel.settle([_stop("a", "21:00", 60), _stop("b", "20:00", 60)], "b") is not None  # a still fits after b
+    assert travel.settle([_stop("a", "20:00", 240), _stop("b", "22:30", 90)], "b") is None
+
+
+# ── a pin in another city ───────────────────────────────────────────────────
+ULUWATU = (-8.8291, 115.0849)
+
+
+def test_a_stop_pinned_in_jakarta_loses_its_pin_on_an_uluwatu_day():
+    day = [_stop("Uluwatu Temple", "16:00", 120, -8.8291, 115.0849),
+           _stop("Lunch at Warung Bambu", "12:30", 60, -6.1150, 106.8790),  # Sungai Bambu, Tanjung Priok, Jakarta
+           _stop("Padang Padang Beach", "10:00", 90, -8.8111, 115.1031)]  # fmt: skip
+    assert travel.drop_strays(day, ULUWATU) == ["Lunch at Warung Bambu"]
+    warung = day[1]
+    assert warung["lat"] is None and warung["lng"] is None and warung["unpinned"] == "far"
+    assert day[0]["lat"] is not None and day[2]["lat"] is not None  # the real ones keep theirs
+
+
+def test_a_real_day_trip_keeps_its_pins():
+    # Ubud → Mount Batur (~30 km) and Jatiluwih (~35 km): far from town but on the trip, with each other nearby.
+    ubud = (-8.5069, 115.2625)
+    day = [_stop("Mount Batur", "04:00", 240, -8.2420, 115.3750), _stop("Toya Bungkah", "09:00", 60, -8.2560, 115.3990),
+           _stop("Jatiluwih Rice Terraces", "13:00", 120, -8.3700, 115.1320)]  # fmt: skip
+    assert travel.drop_strays(day, ubud) == []
+    assert all(a["lat"] is not None for a in day)
+
+
+# ── sun, light and tidy days ────────────────────────────────────────────────
+def test_sun_times_match_published_ones():
+    from safarnama.sun import sun_times
+
+    assert sun_times(28.61, 77.21, dt.date(2026, 6, 21), "Asia/Kolkata") == {"sunrise": "05:23", "sunset": "19:22"}
+    ubud = sun_times(-8.5069, 115.2625, dt.date(2027, 2, 14), "Asia/Makassar")
+    assert ubud["sunrise"].startswith("06:2") and ubud["sunset"].startswith("18:4")
+    assert sun_times(69.65, 18.96, dt.date(2026, 12, 21), "Europe/Oslo") is None  # polar night
+    assert sun_times(-8.5069, 115.2625, dt.date(2027, 2, 14))["sunrise"].startswith("06:2")  # no zone: from longitude
+
+
+def test_light_checks_catch_the_creator_trip_mistakes():
+    from safarnama.sun import light_insights
+
+    sun = {"sunrise": "06:22", "sunset": "18:45"}
+    acts = [
+        {"name": "Tegalalang Rice Terrace", "time": "11:15", "duration_min": 90, "note": "Golden-hour prep"},
+        {"name": "Mount Batur sunrise trek", "time": "05:10", "duration_min": 240, "note": ""},
+        {"name": "Uluwatu Temple", "time": "15:00", "duration_min": 120, "note": "Cliff-top sunset views"},
+        {"name": "Sunrise at Campuhan Ridge", "time": "06:00", "duration_min": 60, "note": ""},  # fine
+    ]
+    warned = " ".join(x["text"] for x in light_insights(acts, sun))
+    assert "Tegalalang" in warned and "Mount Batur" in warned and "Uluwatu Temple" in warned
+    assert "Campuhan" not in warned
+
+
+def test_retime_never_pulls_a_sunset_stop_earlier():
+    day = [_stop("cafe", "12:00", 60), {**_stop("uluwatu", "17:30", 90), "note": "sunset views"}]
+    route = travel.build_route(day, None)
+    out = travel.retime(day, route)
+    assert out[1]["time"] == "17:30"
+
+
+def test_tidy_drops_drive_stops_the_route_times_and_moves_an_early_check_in():
+    from safarnama.stops import tidy
+
+    acts = [{"name": "Drive to Jatiluwih", "time": "10:10", "duration_min": 60},
+            {"name": "Jatiluwih Rice Terraces", "time": "12:35", "duration_min": 120},
+            {"name": "Transfer to Ngurah Rai Airport", "time": "15:00", "duration_min": 60},
+            {"name": "Check-in & settle", "time": "10:30", "duration_min": 60}]  # fmt: skip
+    names = [a["name"] for a in tidy(acts)]
+    assert "Drive to Jatiluwih" not in names and "Transfer to Ngurah Rai Airport" in names
+    assert "Drop bags at your stay" in names and "Check-in & settle" not in names
+    assert tidy([{"name": "Check in at Alaya Resort", "time": "14:30", "duration_min": 30}])[0]["name"].startswith(
+        "Check in"
+    )

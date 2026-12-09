@@ -26,7 +26,7 @@ from typing import Annotated, Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from appcore.accounts import Accounts, SignInError
@@ -52,7 +52,7 @@ router = APIRouter(prefix="/api/trips", tags=["tripweaver"], dependencies=[Depen
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{24,128}$")
 HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
 CUR = r"^[A-Za-z]{3}$"
-Role = Literal["owner", "member", "legacy"]
+Role = Literal["owner", "member", "viewer", "legacy"]
 
 
 def get_trips(request: Request) -> TripService:
@@ -120,10 +120,14 @@ def access(
             role = "owner"
         elif w.share and trip.get("share_key") and secrets.compare_digest(str(trip["share_key"]), w.share):
             role = "member"
+        elif w.share and trip.get("view_key") and secrets.compare_digest(str(trip["view_key"]), w.share):
+            role = "viewer"  # a view-only link (for followers): the plan and guide, no votes, money or edits
         else:
             raise HTTPException(404, "Trip not found.")
     else:
         role = "legacy"
+    if role == "viewer" and need != "view":
+        raise HTTPException(403, "This is a view-only link. Ask the trip's owner for the full share link to join in.")
     if need == "owner" and role != "owner":
         raise HTTPException(
             403,
@@ -202,6 +206,8 @@ class PlanIn(In):
     # The spending level picked in the quick planner: the stays and the cost card follow it, not the cheapest level the
     # budget number happens to cover.
     stay_level: Literal["budget", "mid", "premium"] | None = None
+    # Where the traveller sets off from (the quick planner asks): the guide's "getting there" starts here.
+    origin: str | None = Field(None, max_length=80)
 
 
 class DestinationIn(In):
@@ -426,6 +432,7 @@ async def plan(request: Request, body: PlanIn, svc: Trips, w: Caller) -> Streami
         async for ev in svc.plan(
             normalize(body.prompt), today, owner, party=body.party, travellers=body.travellers,
             budget=body.budget, currency=body.currency.upper() if body.currency else None, stay_level=body.stay_level,
+            origin=body.origin,
         ):  # fmt: skip
             if ev.get("event") == "done":
                 ev = {**ev, "trip": svc.view(ev["trip"], "owner")}  # never the owner hash
@@ -483,11 +490,56 @@ def delete_trip(trip_id: str, svc: Trips, w: Caller) -> None:
     svc.db.delete("trips", trip["id"])  # child documents go with it (docstore parent cascade)
 
 
+SITE_TITLE = "Safarnaama · Plan, book and keep every journey"
+SITE_LINE = "Plan a trip in four taps, with real places, weather and routes."
+
+
+@router.get("/{trip_id}/preview", response_class=HTMLResponse, include_in_schema=False)
+def preview(trip_id: str, request: Request, svc: Trips, w: Caller) -> HTMLResponse:
+    """The page link-preview bots (WhatsApp, Slack, X…) read for a shared trip link: its title, dates and places as
+    Open Graph tags. Only a link that opens the trip shows them; any other gets the site's own tags, so a trip's
+    details never leak. People who land here are sent on to the trip."""
+    import html
+
+    title, line = SITE_TITLE, SITE_LINE
+    try:
+        trip, _ = access(svc, trip_id, w, "view")
+        days = trip.get("days") or []
+        places = " → ".join(d.get("name", "") for d in trip.get("destinations") or [trip.get("city") or {}])
+        start, end = trip_logic.trip_dates(trip)
+        when = f"{start:%d %b} – {end:%d %b %Y} · " if start and end else ""
+        title = f"{trip.get('title') or places} · Safarnaama"
+        line = f"{when}{len(days)} day{'s' if len(days) != 1 else ''} in {places}. {(trip.get('summary') or '')[:160]}".strip()
+    except HTTPException:
+        pass
+    share = f"?share={html.escape(w.share or '', quote=True)}" if w.share else ""
+    url = f"{str(request.base_url).rstrip('/')}/{html.escape(trip_id[:40], quote=True)}{share}"
+    t, d = html.escape(title, quote=True), html.escape(line, quote=True)
+    body = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{t}</title>'
+            f'<meta name="description" content="{d}"><meta property="og:type" content="website">'
+            f'<meta property="og:site_name" content="Safarnaama"><meta property="og:title" content="{t}">'
+            f'<meta property="og:description" content="{d}"><meta property="og:url" content="{url}">'
+            f'<meta name="twitter:card" content="summary"><meta name="twitter:title" content="{t}">'
+            f'<meta name="twitter:description" content="{d}"><meta name="robots" content="noindex">'
+            f'<meta http-equiv="refresh" content="0;url={url}"></head><body><a href="{url}">{t}</a></body></html>')  # fmt: skip
+    return HTMLResponse(body, headers={"Cache-Control": "private, max-age=300"})
+
+
 @router.post("/{trip_id}/copy", status_code=201)
 def copy_trip(trip_id: str, svc: Trips, w: Caller) -> dict[str, Any]:
     owner = need_owner_token(w)
     trip, _ = access(svc, trip_id, w, "view")
     return svc.view(svc.copy(trip, owner), "owner")
+
+
+@router.post("/{trip_id}/share/view")
+def view_link(trip_id: str, svc: Trips, w: Caller) -> dict[str, Any]:
+    """The trip's view-only link key (made the first time): for followers, who see the plan but can't vote, add
+    expenses or see the budget."""
+    trip, _ = access(svc, trip_id, w, "owner")
+    if not trip.get("view_key"):
+        trip = svc._save_trip(trip, {"view_key": secrets.token_urlsafe(18)}, bump=False)
+    return svc.view(trip, "owner")
 
 
 @router.post("/{trip_id}/share/rotate")
@@ -557,7 +609,7 @@ def _today(given: dt.date | None) -> dt.date:
 def disruptions(trip_id: str, svc: Trips, w: Caller, today: dt.date | None = None) -> dict[str, Any]:
     """What could spoil a stop still ahead (rain or heat at an outdoor stop, closed at the planned time, a leg you
     can't make), each with at most one suggested fix. Read-only; computed from the stored trip."""
-    trip, _ = access(svc, trip_id, w, "member")
+    trip, _ = access(svc, trip_id, w, "view")
     return {"disruptions": svc.disruptions(trip, _today(today))}
 
 
@@ -643,7 +695,7 @@ async def nearby(
     veg: bool = False,
     open_now: bool = False,
 ) -> dict[str, Any]:
-    trip, _ = access(svc, trip_id, w, "member")
+    trip, _ = access(svc, trip_id, w, "view")
     return await _guard(svc.nearby(trip, activity_id[:40], group, (cuisine or "")[:40] or None, veg, open_now))
 
 
@@ -667,7 +719,7 @@ async def discover(
     free: bool = False,
     open_now: bool = False,
 ) -> dict[str, Any]:
-    trip, _ = access(svc, trip_id, w, "member")
+    trip, _ = access(svc, trip_id, w, "view")
     return await _guard(svc.discover(
         trip, group, activity_id=activity_id, destination=destination, lat=lat, lng=lng, radius=radius,
         cuisine=cuisine, veg=veg, vegan=vegan, street_food=street_food, free=free, open_now=open_now,
@@ -679,7 +731,7 @@ async def discover(
 async def transport(
     request: Request, trip_id: str, svc: Trips, w: Caller, destination: str | None = None
 ) -> dict[str, Any]:
-    trip, _ = access(svc, trip_id, w, "member")
+    trip, _ = access(svc, trip_id, w, "view")
     return await _guard(svc.transport(trip, (destination or "")[:40] or None))
 
 
@@ -706,7 +758,7 @@ def _live(svc: TripService) -> dict[str, Any]:
 async def get_guide(trip_id: str, svc: Trips, w: Caller) -> dict[str, Any]:
     """The trip's guide (stays, food, things to do, getting around and there) with what the trip will likely cost.
     A guide made while the map service was busy gets its missing pins checked again here."""
-    trip, _ = access(svc, trip_id, w, "member")
+    trip, _ = access(svc, trip_id, w, "view")
     if not trip.get("guide"):
         raise HTTPException(404, "No guide yet.")
     try:
@@ -715,7 +767,11 @@ async def get_guide(trip_id: str, svc: Trips, w: Caller) -> dict[str, Any]:
         repaired = None
     if repaired is not None:
         trip = {**trip, "guide": repaired}
-    return {"guide": trip["guide"], "estimate": trip_guide.estimates(trip), "live": _live(svc)}
+    return {
+        "guide": trip_guide.with_entry_site(trip["guide"]),
+        "estimate": trip_guide.estimates(trip),
+        "live": _live(svc),
+    }
 
 
 @router.post("/{trip_id}/guide")
@@ -727,7 +783,11 @@ async def make_guide(request: Request, trip_id: str, body: GuideIn, svc: Trips, 
         _take(svc, "guide", w.owner)  # only when the model will be asked
     await _guard(svc.guide(trip, body.origin, body.refresh))
     fresh = svc.db.get("trips", trip["id"])
-    return {"guide": fresh["guide"], "estimate": trip_guide.estimates(fresh), "live": _live(svc)}
+    return {
+        "guide": trip_guide.with_entry_site(fresh["guide"]),
+        "estimate": trip_guide.estimates(fresh),
+        "live": _live(svc),
+    }
 
 
 @router.post("/{trip_id}/guide/add")
@@ -784,7 +844,7 @@ async def specialities(
 
 @router.get("/{trip_id}/places")
 def list_places(trip_id: str, svc: Trips, w: Caller) -> list[dict[str, Any]]:
-    trip, _ = access(svc, trip_id, w, "member")
+    trip, _ = access(svc, trip_id, w, "view")
     return svc.children(trip, "places")
 
 

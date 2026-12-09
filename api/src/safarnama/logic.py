@@ -733,3 +733,20 @@ def strip_refs(text: str, candidates: dict[str, dict[str, Any]]) -> str:
     # Model-facing bookkeeping that leaked into the text: "(no ref available)", "(ref: none)", "[no ref]"
     text = re.sub(r"\s*[(\[]\s*(?:no |without |missing )?(?:place[ _])?refs?\b[^)\]]{0,30}[)\]]", "", text, flags=re.I)
     return re.sub(r"[ \t]{2,}", " ", text).strip()
+
+
+_DAY_COUNT = re.compile(r"\b(\d{1,2})(\s*-?\s*)(days?)\b", re.I)
+
+
+def recount(title: str, days: int) -> str:
+    """A title that counts the days ("5-Day Adventure", "3 days in Jaipur") says the trip's real number of days once
+    days were added; a title with no count, or with several, is the traveller's or planner's words and stays."""
+    found = _DAY_COUNT.findall(title or "")
+    if len(found) != 1 or int(found[0][0]) == days:
+        return title
+
+    def swap(m: re.Match[str]) -> str:
+        word = m.group(3)  # its own form ("5-Day", "5 Day Trip" stay singular); "2 Days" becomes "1 Day"
+        return f"{days}{m.group(2)}{word[:-1] if days == 1 and word.lower() == 'days' else word}"
+
+    return _DAY_COUNT.sub(swap, title, count=1)

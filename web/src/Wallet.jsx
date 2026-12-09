@@ -25,14 +25,30 @@ const QUICK = [
 export function useMoney(api, trip) {
   const [sum, setSum] = useState(null)
   const [error, setError] = useState(null)
-  const reload = useCallback(() => api.budget().then(setSum).catch((e) => setError(errorText(e))), [api])
+  const viewer = trip.role === 'viewer' // a view-only link has no money view
+  const reload = useCallback(() => (viewer ? Promise.resolve() : api.budget().then(setSum).catch((e) => setError(errorText(e)))), [api, viewer])
   useEffect(() => void reload(), [reload, trip.version, trip.budget?.total, trip.budget?.currency])
   return { sum, error, reload }
+}
+
+/** Abroad: today's reference rate from the trip's currency to the local one (null until known, or if none). */
+function useLocalRate(api, from, to) {
+  const [rate, setRate] = useState(null)
+  useEffect(() => {
+    if (!from || !to || from === to) return undefined
+    let alive = true
+    api.fx(from, to).then((r) => alive && setRate(r)).catch(() => alive && setRate(null))
+    return () => {
+      alive = false
+    }
+  }, [api, from, to])
+  return to && from !== to ? rate : null
 }
 
 export function Wallet({ trip, api, owner, onTrip, setNote, money: m, onSpent }) {
   const { sum, error } = m
   const a = useMemo(() => allowance(sum, trip), [sum, trip])
+  const fx = useLocalRate(api, sum?.currency, sum?.local_currency)
   if (error) return <ErrorNote message={error} />
   if (!sum) return <Card className="!py-5"><Spinner label="Opening your wallet…" /></Card>
   const cur = sum.currency
@@ -57,13 +73,20 @@ export function Wallet({ trip, api, owner, onTrip, setNote, money: m, onSpent })
             {sum.estimated_total > 0 && <> · {money(sum.estimated_total, cur)} more planned</>}
             {a.people > 1 && a.perPersonPerDay != null && a.perPersonPerDay > 0 && <> · about {shortMoney(a.perPersonPerDay, cur)} a person a day</>}
           </p>
+          {fx?.rate > 0 && (
+            <p className="text-[12.5px] text-ink-300">
+              In {fx.to}: <span className="font-semibold text-white">{shortMoney(Math.max(0, a.free) * fx.rate, fx.to)}</span> free to spend
+              {a.perDay != null && a.perDay > 0 && <> · {shortMoney(a.perDay * fx.rate, fx.to)} a day</>}
+              <span className="block text-[11.5px] text-ink-500">1 {fx.from} ≈ {fx.rate.toLocaleString('en-IN', { maximumFractionDigits: fx.rate < 1 ? 4 : 2 })} {fx.to} · {fx.source}, {fx.date}</span>
+            </p>
+          )}
         </>
       ) : owner ? (
         <SetBudget trip={trip} api={api} onTrip={onTrip} setNote={setNote} />
       ) : (
         <p className="text-[13px] text-ink-400">Spent so far: <span className="font-semibold text-white">{money(sum.actual_total, cur)}</span></p>
       )}
-      {(owner || trip.role === 'member') && <QuickSpend trip={trip} api={api} currency={cur} onSaved={() => { onSpent(); setNote('Spend saved.') }} />}
+      {(owner || trip.role === 'member') && <QuickSpend trip={trip} api={api} currency={cur} local={fx ? fx.to : null} onSaved={() => { onSpent(); setNote('Spend saved.') }} />}
       {sum.settlements.length > 0 && (
         <div className="rounded-xl bg-white/[0.03] px-3 py-2">
           <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-white"><Users className="size-3.5" /> To settle up</p>
@@ -117,8 +140,10 @@ function SetBudget({ trip, api, onTrip, setNote }) {
 }
 
 /** Log a spend in one line: amount, what for, and (on group trips) who paid. */
-function QuickSpend({ trip, api, currency, onSaved }) {
+function QuickSpend({ trip, api, currency: home, local, onSaved }) {
   const [amount, setAmount] = useState('')
+  const [picked, setPicked] = useState(null) // abroad: spends can be logged in the local currency (converted for the budget)
+  const currency = picked && [home, local].includes(picked) ? picked : home
   const [cat, setCat] = useState('food')
   const [paidBy, setPaidBy] = useState('')
   const [busy, setBusy] = useState(false)
@@ -156,6 +181,13 @@ function QuickSpend({ trip, api, currency, onSaved }) {
           <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[14px] text-ink-400">{symbolOf(currency)}</span>
           <input type="number" min="0" step="0.01" inputMode="decimal" aria-label={`Amount in ${currency}`} placeholder="Amount" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${inputClass} !pl-8`} />
         </span>
+        {local && (
+          <div className="flex shrink-0 overflow-hidden rounded-xl border border-white/10" role="group" aria-label="Currency">
+            {[home, local].map((c) => (
+              <button key={c} type="button" aria-pressed={currency === c} onClick={() => setPicked(c)} className={`px-2.5 text-[12px] font-semibold ${currency === c ? 'pa-on' : 'text-ink-300 hover:text-white'}`}>{c}</button>
+            ))}
+          </div>
+        )}
         {group && <input aria-label="Paid by" placeholder="Paid by" value={paidBy} onChange={(e) => setPaidBy(e.target.value.slice(0, 40))} className={`${inputClass} !w-28`} />}
         <Button type="submit" accent={ACCENT} busy={busy} disabled={!(Number(amount) > 0)}>{done ? <Check className="size-4" /> : <Plus className="size-4" />} Add</Button>
       </div>

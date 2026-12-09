@@ -20,7 +20,7 @@ import { availableExamples } from './examples'
 import { PhotoCredit, photoFor } from './Visuals'
 import { homeCurrency, shortMoney, symbolOf } from './money'
 import { cardColour, usePersonal } from './skin'
-import { composePrompt, customDestination, DESTINATIONS, FILTERS, filterPool, headcount, INTERESTS, isoDate, PARTIES, partyLabel, rangeText, REQUESTS, searchDestinations, suggestDestinations, whenOptions } from './choices'
+import { composePrompt, customDestination, datesProblem, DESTINATIONS, FILTERS, filterPool, headcount, INTERESTS, isoDate, MAX_TRIP_DAYS, PARTIES, partyLabel, rangeText, REQUESTS, searchDestinations, suggestDestinations, whenOptions } from './choices'
 
 export const ACCENT = 'from-amber-400 via-orange-500 to-rose-500'
 const NEXT_STEP = { understand: 'geocode', geocode: 'weather', weather: 'plan', plan: 'map', map: 'meals', meals: 'wellbeing' }
@@ -68,7 +68,7 @@ export function usePlanStream() {
           setSteps((s) => {
             const rest = s.filter((x) => x.name !== ev.step).map((x) => ({ ...x, done: true }))
             const next = NEXT_STEP[String(ev.step)]
-            return [...rest, { name: String(ev.step), detail: String(ev.detail), done: true }, ...(next ? [{ name: next, detail: '…', done: false }] : [])]
+            return [...rest, { name: String(ev.step), detail: String(ev.detail), done: true, ...(ev.origin ? { origin: String(ev.origin) } : {}) }, ...(next ? [{ name: next, detail: '…', done: false }] : [])]
           })
         } else if (ev.event === 'done') {
           // A server that doesn't take a budget while planning yet still keeps it: set it on the new trip.
@@ -143,12 +143,13 @@ export function ExampleLinks({ lead = 'Or open an example trip:', className = 'm
   )
 }
 
-export function QuickPlan() {
+export function QuickPlan({ start = null }) {
   const today = useMemo(() => new Date(), [])
   const reduce = useReducedMotion()
-  // "Plan this" (from a trip's ideas) opens the planner with the place already chosen: …/?to=Udaipur
+  // "Plan this" (from a trip's ideas) opens the planner with the place already chosen: …/?to=Udaipur. A place tapped
+  // in the home strip comes in as `start`.
   const [preset] = useState(() => {
-    const to = new URLSearchParams(window.location.search).get('to')
+    const to = start ?? new URLSearchParams(window.location.search).get('to')
     return to ? (DESTINATIONS.find((d) => d.name.toLowerCase() === to.trim().toLowerCase()) ?? customDestination(to)) : null
   })
   const [step, setStep] = useState(preset ? 1 : 0)
@@ -206,6 +207,7 @@ export function QuickPlan() {
     void plan.run(composePrompt({ dest, when, party, people, interests, requests, note }), {
       party,
       travellers,
+      ...(origin.trim() ? { origin: origin.trim().slice(0, 80) } : {}),
       ...(Number(budget) > 0 ? { budget: Number(budget), currency } : {}),
       ...(stayLevel ? { stay_level: stayLevel } : {}),
     }, addPacking)
@@ -364,7 +366,31 @@ function Where({ today, seed, onSeed, onPick, personal }) {
   const picks = useMemo(() => (query.trim().length >= 2 ? found.slice(0, 6) : suggestDestinations(today.getMonth() + 1, seed, 6, pool)), [today, seed, pool, query, found])
   const custom = customDestination(text)
   const typed = customDestination(query)
-  const surprise = () => onPick(picks[Math.floor(Math.random() * picks.length)])
+  // "Surprise me" shows its pick and why before going on: the traveller decides, and can ask for another.
+  const [surprised, setSurprised] = useState(null)
+  const surprise = () => {
+    const pool = picks.filter((p) => p.name !== surprised?.name)
+    setSurprised(pool[Math.floor(Math.random() * pool.length)] ?? picks[0])
+  }
+  const month = today.getMonth() + 1
+  if (surprised)
+    return (
+      <div>
+        <p className="text-[13px] text-ink-400">How about…</p>
+        <h2 className="pc-head mt-0.5 text-3xl font-semibold tracking-tight text-white">{surprised.name}{surprised.country && surprised.country !== 'India' ? `, ${surprised.country}` : ''}</h2>
+        <p className="mt-2 text-[14.5px] text-ink-200">{surprised.hook}.</p>
+        <ul className="mt-2 space-y-1 text-[13px] text-ink-300">
+          {surprised.months?.includes(month) && <li>✓ In season now ({today.toLocaleDateString('en-GB', { month: 'long' })} is a good month to go)</li>}
+          <li>✓ {surprised.days} days suit a first visit</li>
+          {surprised.tags?.length > 0 && <li>✓ Good for {surprised.tags.slice(0, 3).join(', ')}</li>}
+        </ul>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button accent={ACCENT} onClick={() => onPick(surprised)}>Plan {surprised.name}</Button>
+          <Button variant="secondary" onClick={surprise}><Dices className="size-4" /> Another</Button>
+          <Button variant="ghost" onClick={() => setSurprised(null)}>Back to the list</Button>
+        </div>
+      </div>
+    )
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-2">
@@ -459,6 +485,7 @@ function When({ today, dest, onPick }) {
   const [custom, setCustom] = useState(false)
   const [start, setStart] = useState('')
   const [days, setDays] = useState(dest.days)
+  const problem = datesProblem(start, days, today)
   const pickCustom = () => {
     const [y, m, d] = start.split('-').map(Number)
     const s = new Date(y, m - 1, d)
@@ -486,10 +513,12 @@ function When({ today, dest, onPick }) {
           <input type="date" aria-label="Start date" min={isoDate(today)} className={`${inputClass} !w-auto`} value={start} onChange={(e) => setStart(e.target.value)} />
           <label className="flex items-center gap-1.5 text-[13px] text-ink-300">
             for
-            <input type="number" min="1" max="10" aria-label="Days" className={`${inputClass} !w-16`} value={days} onChange={(e) => setDays(Math.min(10, Math.max(1, Number(e.target.value) || 1)))} />
+            <input type="number" min="1" max={MAX_TRIP_DAYS} aria-label="Days" className={`${inputClass} !w-16`} value={days} onChange={(e) => setDays(Math.min(60, Math.max(1, Number(e.target.value) || 1)))} />
             days
           </label>
-          <Button accent={ACCENT} disabled={!start} onClick={pickCustom}>Next</Button>
+          <Button accent={ACCENT} disabled={!start || Boolean(problem)} onClick={pickCustom}>Next</Button>
+          {start && !problem && <p className="w-full text-[12.5px] text-ink-400">{(() => { const [y, m, d] = start.split('-').map(Number); return rangeText(new Date(y, m - 1, d), days, today) })()}</p>}
+          {problem && <p role="alert" className="w-full text-[12.5px] text-amber-300">{problem}</p>}
         </div>
       ) : (
         <button type="button" onClick={() => setCustom(true)} className="mt-3 inline-flex items-center gap-1 text-[13px] text-ink-400 transition hover:text-white">

@@ -1,10 +1,10 @@
 import {
   Bot, CalendarCheck, Check, CalendarDays, ChevronDown, ChevronUp, CloudRain, CloudSun, Compass, Copy, ExternalLink,
-  History, Landmark, Lightbulb, Luggage, MapPin, PencilLine, Pin, Plus, RefreshCw, Route, Settings2, Share2, Shuffle, Wallet as WalletIcon,
+  Eye, History, Landmark, Lightbulb, Luggage, MapPin, PencilLine, Pin, Plus, RefreshCw, Route, Settings2, Share2, Shuffle, Wallet as WalletIcon,
   Soup, Star, ThumbsDown, ThumbsUp, TrainFront, Trash2, Trees, Umbrella, Users, UtensilsCrossed, Wand2, WifiOff, X, Zap, TriangleAlert,
 } from 'lucide-react'  // prettier-ignore
 import { AnimatePresence, motion } from 'motion/react'
-import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import '@fontsource-variable/fraunces'
 import { API_BASE } from './config'
 import { navigate, usePath } from '@appcore/web/router'
@@ -97,6 +97,8 @@ function useStorageWarning() {
 function MyTrips() {
   const personal = usePersonal()
   const [mode, setMode] = useState('quick')
+  const [picked, setPicked] = useState(null) // a place tapped in the strip: the quick planner opens with it
+  const plannerRef = useRef(null)
   const [trips, setTrips] = useState(null)
   const [error, setError] = useState(null)
   const storageWarning = useStorageWarning()
@@ -122,15 +124,15 @@ function MyTrips() {
         </header>
       )}
       <AccountBar onTrips={load} />
-      <DestinationStrip />
+      <DestinationStrip onPick={(name) => { setMode('quick'); setPicked((x) => ({ name, n: (x?.n ?? 0) + 1 })); window.requestAnimationFrame(() => plannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })) }} />
       {storageWarning && (
         <p className="mx-auto flex max-w-3xl items-start gap-2 rounded-2xl border border-amber-400/30 bg-amber-400/[0.08] px-4 py-3 text-[13px] text-ink-200">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-400" />
           <span>Heads-up: this server isn't connected to its database yet, so a trip can fail to open or disappear between visits. Planning works, but nothing is kept reliably until the database is connected.</span>
         </p>
       )}
-      <div className="mx-auto max-w-3xl space-y-4">
-        {mode === 'quick' ? <QuickPlan /> : mode === 'ai' ? <Planner /> : <ManualTrip />}
+      <div ref={plannerRef} className="mx-auto max-w-3xl scroll-mt-20 space-y-4">
+        {mode === 'quick' ? <QuickPlan key={picked?.n ?? 0} start={picked?.name} /> : mode === 'ai' ? <Planner /> : <ManualTrip />}
         <p className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12.5px] text-ink-500">
           {mode !== 'quick' && <button type="button" className="inline-flex items-center gap-1 hover:text-white" onClick={() => setMode('quick')}><Zap className="size-3.5" /> Quick plan (4 taps)</button>}
           {mode !== 'ai' && <button type="button" className="inline-flex items-center gap-1 hover:text-white" onClick={() => setMode('ai')}><Wand2 className="size-3.5" /> Describe it in your words</button>}
@@ -196,7 +198,7 @@ function Planner() {
       <textarea id="trip-prompt" className={`${inputClass} min-h-28 text-[15px]`} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Describe your trip: where (one or more places), when, how long, who's going, what you love…" />
       <div className="mt-3 flex flex-wrap items-center gap-2">{EXAMPLES.map((e) => <button key={e} type="button" className="chip" onClick={() => setPrompt(e)}>{e}</button>)}</div>
       <Button accent={ACCENT} className="mt-4 w-full" onClick={() => void run(prompt)} busy={busy} disabled={prompt.trim().length < 10 || !!wait}><Wand2 className="size-4" /> Plan my trip</Button>
-      {steps.length > 0 && <div className="mt-5"><JourneyLoader steps={steps} busy={busy} title="Your trip" to={(steps.find((s) => s.name === 'geocode' && s.done)?.detail ?? '').split(/[,(;]/)[0].trim() || 'Your trip'} /></div>}
+      {steps.length > 0 && <div className="mt-5"><JourneyLoader steps={steps} busy={busy} title="Your trip" from={steps.find((s) => s.name === 'understand')?.origin?.split(',')[0]} to={(steps.find((s) => s.name === 'geocode' && s.done)?.detail ?? '').split(/[,(;]/)[0].trim() || 'Your trip'} /></div>}
       {wait && <div className="mt-5"><PlannerWait wait={wait} onCancel={reset} /></div>}
       <div className="mt-3"><ErrorNote message={error} /></div>
       {error && !busy && <ExampleLinks />}
@@ -323,6 +325,12 @@ function TripView({ id }) {
   const [offline, setOffline] = useState(false)
   const [error, setError] = useState(null)
   const [note, setNote] = useState(null)
+  // A confirmation is read in a few seconds: it goes by itself rather than staying pinned while you scroll.
+  useEffect(() => {
+    if (!note) return undefined
+    const t = window.setTimeout(() => setNote(null), 6000)
+    return () => window.clearTimeout(t)
+  }, [note])
   const [live, setLive] = useState(false)
   const [chat, setChat] = useState(false)
   const [pins, setPins] = useState([])
@@ -458,7 +466,7 @@ function TravellersChip({ trip, owner, api, keep, setNote, personal }) {
   return (
     <span className={`${personal ? 'pc-chip' : 'inline-flex items-center gap-2 rounded-2xl bg-ink-950/80 px-3 py-1.5 text-[#fff] backdrop-blur-md'} flex-wrap`}>
       <Stepper label="Travellers" value={n} min={1} max={50} onChange={setN} />
-      <button type="button" disabled={busy || n === count} onClick={() => void save()} className="rounded-full bg-[#fff] px-3 py-1 text-[12px] font-semibold text-ink-950 disabled:opacity-50">{busy ? 'Saving…' : 'Save'}</button>
+      <button type="button" disabled={busy || n === count} onClick={() => void save()} className="rounded-full bg-[#151515] px-3 py-1 text-[12px] font-semibold text-[#fff] ring-1 ring-[#fff]/70 disabled:cursor-not-allowed disabled:bg-[#151515]/70">{busy ? 'Saving…' : n === count ? 'Saved' : 'Save'}</button>
       <button type="button" onClick={() => setEditing(false)} className="text-[12px] opacity-80 hover:opacity-100">Cancel</button>
     </span>
   )
@@ -499,13 +507,18 @@ function TripScreen({ trip, api, personal, offline, error, setError, note, setNo
             </button>
           )}
           {trip.weather_updated_at && <HeroChip><CloudSun className="size-3" /> {forecastFreshness(trip.weather_updated_at).label}</HeroChip>}
-          {example ? <HeroChip tone="warn">Example · planned {trip.example?.planned_on ?? ''}</HeroChip> : !owner && <HeroChip tone="warn">{member ? 'Shared with you' : 'Read-only (created before trip ownership)'}</HeroChip>}
+          {example ? <HeroChip tone="warn">Example · planned {trip.example?.planned_on ?? ''}</HeroChip> : !owner && <HeroChip tone="warn">{member ? 'Shared with you' : trip.role === 'viewer' ? 'View-only link' : 'Read-only (created before trip ownership)'}</HeroChip>}
           {live ? <HeroChip tone="good"><Users className="size-3" /> live</HeroChip> : offline && <HeroChip tone="warn"><WifiOff className="size-3" /> offline copy</HeroChip>}
         </>}
         actions={<>
           {owner && trip.share_key && (
             <button type="button" className={btn} onClick={() => void navigator.clipboard.writeText(shareUrl(location.origin, trip.id, trip.share_key)).then(() => setNote('Share link copied: people with it can view the itinerary, vote and add shared expenses. Documents and bookings stay private.'))}>
               <Share2 className="size-3.5" /> Share
+            </button>
+          )}
+          {owner && (
+            <button type="button" className={btn} title="A link for followers: they see the plan and the guide, but can't vote, add expenses or see the budget" onClick={() => void (trip.view_key ? Promise.resolve(trip) : api.shareView().then((t) => (keep(t), t))).then((t) => navigator.clipboard.writeText(shareUrl(location.origin, t.id, t.view_key))).then(() => setNote('View-only link copied: anyone with it sees the plan and the guide, but not the budget, votes or bookings, and can’t change anything.'))}>
+              <Eye className="size-3.5" /><span className="sr-only sm:not-sr-only">View-only link</span>
             </button>
           )}
           {owner && <button type="button" className={btn} title="Create a new share link (the old one stops working)" onClick={() => void api.rotateShare().then((t) => { keep(t); setNote('New share link created; the old one no longer works.') })}><RefreshCw className="size-3.5" /><span className="sr-only sm:not-sr-only">New link</span></button>}
@@ -688,6 +701,8 @@ function Itinerary({ trip, api, owner, keep, setNote, setError, onBook, setPins,
   }
   const showAlts = (a) => run('Finding indoor alternatives…', () => api.alternatives(a.id), (out) => { setAlts({ ...out, for: a.id }); setPins(out.places) })
 
+  // Votes are for groups: on a solo trip the traveller just removes or replaces a stop.
+  const solo = trip.party?.type === 'solo' || Number(trip.party?.travellers) === 1 || trip.role === 'viewer' // a view-only link can't vote
   const shown = day == null ? trip.days : trip.days.filter((d) => d.day === day)
   const destName = (d) => (trip.destinations ?? []).find((x) => x.id === d.destination)?.name
 
@@ -804,9 +819,11 @@ function Itinerary({ trip, api, owner, keep, setNote, setError, onBook, setPins,
                               <LabelChips labels={a.labels} />
                             </button>
                             <div className="flex shrink-0 items-center gap-1">
-                              <button type="button" aria-label={`Upvote ${a.name}`} onClick={() => void vote(a, mine === 1 ? 0 : 1)} className={`inline-flex h-7 items-center gap-1 rounded-full px-2 text-[12px] ${mine === 1 ? 'bg-emerald-500/15 text-emerald-300' : 'text-ink-500 hover:text-white'}`}>
-                                <ThumbsUp className="size-3.5" />{score !== 0 && <span className="tabular-nums">{score}</span>}
-                              </button>
+                              {!solo && (
+                                <button type="button" aria-label={`Upvote ${a.name}`} onClick={() => void vote(a, mine === 1 ? 0 : 1)} className={`inline-flex h-7 items-center gap-1 rounded-full px-2 text-[12px] ${mine === 1 ? 'bg-emerald-500/15 text-emerald-300' : 'text-ink-500 hover:text-white'}`}>
+                                  <ThumbsUp className="size-3.5" />{score !== 0 && <span className="tabular-nums">{score}</span>}
+                                </button>
+                              )}
                               <button type="button" aria-label={isDone ? `Mark ${a.name} not done` : `Mark ${a.name} done`} aria-pressed={isDone} onClick={() => toggleDone(a.id)}
                                 className={`grid size-7 place-items-center rounded-full border transition ${isDone ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-300' : 'border-white/10 text-ink-500 hover:border-white/25 hover:text-white'}`}>
                                 <Check className="size-3.5" />
@@ -822,7 +839,14 @@ function Itinerary({ trip, api, owner, keep, setNote, setError, onBook, setPins,
                                   {links.map((l) => <button key={l.url} type="button" className="chip" onClick={() => setHandoff({ link: l, place: a })}><ExternalLink className="size-3" /> {l.label}</button>)}
                                   {owner && weatherDep && <button type="button" className="chip" onClick={() => void showAlts(a)}><Umbrella className="size-3" /> Indoor alternatives</button>}
                                   {owner && bookable && <button type="button" className="chip" onClick={() => onBook({ type: a.kind === 'food' ? 'restaurant' : 'ticket', title: a.name, activity_id: a.id, day: d.day, url: links[0]?.url ?? '' })}><CalendarCheck className="size-3" /> Save a booking</button>}
-                                  <button type="button" aria-label={`Downvote ${a.name}`} className={`chip ${mine === -1 ? '!text-rose-300' : ''}`} onClick={() => void vote(a, mine === -1 ? 0 : -1)}><ThumbsDown className="size-3" /> Not for us</button>
+                                  {solo && owner ? (
+                                    <>
+                                      {a.lat != null && <button type="button" className="chip" onClick={() => { setNearbyFor(a.id); setNote(`Pick a place nearby to add, then remove ${a.name}.`) }}><RefreshCw className="size-3" /> Replace with something nearby</button>}
+                                      <button type="button" className="chip !text-rose-300" onClick={() => void run('Removing…', () => api.deleteActivity(a.id), (t) => { keep(t); setNote(`${a.name} removed; the day was re-checked.`) })}><Trash2 className="size-3" /> Remove</button>
+                                    </>
+                                  ) : !solo && (
+                                    <button type="button" aria-label={`Downvote ${a.name}`} className={`chip ${mine === -1 ? '!text-rose-300' : ''}`} onClick={() => void vote(a, mine === -1 ? 0 : -1)}><ThumbsDown className="size-3" /> Not for us</button>
+                                  )}
                                   {owner && <button type="button" aria-label={`Edit ${a.name}`} aria-expanded={editing === a.id} className="chip" onClick={() => setEditing(editing === a.id ? null : a.id)}><PencilLine className="size-3" /> {a.lat == null ? 'Edit or pin on the map' : 'Edit'}</button>}
                                 </div>
                               </motion.div>

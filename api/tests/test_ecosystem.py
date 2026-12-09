@@ -818,3 +818,14 @@ def test_places_to_stay_leave_out_student_staff_and_hospital_housing():
     assert all(trip_logic.for_travellers({"name": n, "tourism": "hotel"}) for n in yes)
     assert not trip_logic.for_travellers({"name": "Casa Azul", "tourism": "guest_house", "access": "private"})
     assert not trip_logic.for_travellers({"name": "Block C", "tourism": "hostel", "operator": "Goa University"})
+
+
+def test_a_title_that_counts_days_follows_the_trip():
+    from safarnama.logic import recount
+
+    assert recount("5-Day Adventure", 6) == "6-Day Adventure"
+    assert recount("3 days in Jaipur", 4) == "4 days in Jaipur"
+    assert recount("5 Day Goa Trip", 6) == "6 Day Goa Trip"
+    assert recount("2 Days in Paris", 1) == "1 Day in Paris"
+    assert recount("Goa Beaches", 6) == "Goa Beaches"  # no count: the planner's words stay
+    assert recount("4 Days Ubud + 3 Days Uluwatu", 8) == "4 Days Ubud + 3 Days Uluwatu"  # several counts: left alone

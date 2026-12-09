@@ -100,7 +100,8 @@ def test_a_fresh_plan_is_retimed_around_travel_and_knows_the_weekdays(settings):
     acts = {a["name"]: a for a in day["activities"]}
 
     assert "Day 1 = 2030-05-01 (Wednesday)" in llm.prompts[-1]  # weekdays, so "closed on Mondays" can be respected
-    assert acts["Breakfast at your stay"]["lat"] is None and acts["Drive to Belém"]["lat"] is None  # not looked up
+    assert acts["Breakfast at your stay"]["lat"] is None  # not looked up
+    assert "Drive to Belém" not in acts  # the route times that drive: a stop for it would count it twice
     assert acts["Stroll through Mercado da Ribeira (Time Out Market)"]["lat"] is not None  # found by its alias
     assert day.get("retimed") is True
     assert not [x for x in day["issues"] if x["type"] in ("overlap", "unlocated")]  # nothing to "fix"

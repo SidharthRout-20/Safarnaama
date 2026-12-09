@@ -359,6 +359,11 @@ def guide_prompt(
         f"MONTH: {when}   CURRENCY: {currency}   TRAVELLERS: {people} ({(trip.get('party') or {}).get('type') or 'n/a'})",
         f"STARTING FROM: {origin or '(not given)'}" + (f" ({origin_country})" if origin and origin_country else ""),
         f"INTERESTS: {', '.join((trip.get('request') or {}).get('interests') or []) or 'general'}",
+        *(
+            [f"DIET: {diet} (strict: every dish and eatery must suit it; no dish usually made with meat or fish)"]
+            if (diet := (trip.get("request") or {}).get("diet"))
+            else []
+        ),
         "PLANNED STOPS (id: name):",
     ]
     for d in trip.get("days") or []:
@@ -396,6 +401,42 @@ def _overland(w: dict[str, Any]) -> bool:
     return bool(_OVERLAND.search(str(w.get("mode") or ""))) or bool(_CROSSING.search(str(w.get("what") or "")))
 
 
+# The destination's own official entry site, for the visa note. Government sites only, and only ones known well;
+# fees and visa types change, so the note links here instead of stating them.
+ENTRY_SITES = {
+    "indonesia": ("Indonesia's official e-Visa and e-VOA site", "https://evisa.imigrasi.go.id/"),
+    "thailand": ("Thailand's official e-Visa site", "https://www.thaievisa.go.th/"),
+    "vietnam": ("Vietnam's official e-Visa portal", "https://evisa.gov.vn/"),
+    "sri lanka": ("Sri Lanka's official ETA site", "https://www.eta.gov.lk/"),
+    "nepal": ("Nepal's Department of Immigration", "https://www.immigration.gov.np/"),
+    "singapore": ("Singapore's Immigration & Checkpoints Authority", "https://www.ica.gov.sg/"),
+    "malaysia": ("Malaysia's Immigration Department", "https://www.imi.gov.my/"),
+    "uae": ("the UAE's Federal Authority for Identity and Citizenship", "https://icp.gov.ae/"),
+    "uk": ("the UK government's visa check", "https://www.gov.uk/check-uk-visa"),
+    "usa": ("the US State Department's visa pages", "https://travel.state.gov/content/travel/en/us-visas.html"),
+    "australia": ("Australia's Department of Home Affairs", "https://immi.homeaffairs.gov.au/"),
+    "japan": ("Japan's Ministry of Foreign Affairs visa pages", "https://www.mofa.go.jp/j_info/visit/visa/index.html"),
+    "maldives": ("Maldives Immigration (IMUGA)", "https://imuga.immigration.gov.mv/"),
+    "turkiye": ("Türkiye's official e-Visa site", "https://www.evisa.gov.tr/"),
+    "india": ("India's official e-Visa site", "https://indianvisaonline.gov.in/evisa/"),
+}  # fmt: skip
+
+
+def entry_site(dest_country: str | None) -> dict[str, str] | None:
+    from safarnama.service import _country  # here: service imports this module
+
+    hit = ENTRY_SITES.get(_country(dest_country)) if dest_country else None
+    return {"label": hit[0], "url": hit[1]} if hit else None
+
+
+def with_entry_site(guide: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A guide whose border note links to the destination's official entry site (guides made before it was added)."""
+    b = (guide or {}).get("border")
+    if not b or b.get("level") != "info" or b.get("source") or not (site := entry_site(b.get("to"))):
+        return guide
+    return {**guide, "border": {**b, "source": site}}  # type: ignore[dict-item]
+
+
 def border(data: dict[str, Any], origin_country: str | None, dest_country: str | None) -> None:
     """A trip across a border gets a note (visa, travel advice); a restricted crossing also loses its invented
     overland routes. In place, on a freshly written guide."""
@@ -409,9 +450,12 @@ def border(data: dict[str, Any], origin_country: str | None, dest_country: str |
         data["getting_there"] = [w for w in data.get("getting_there") or [] if not _overland(w)]
         data["border"] = {"level": "warn", "note": note, "from": origin_country, "to": dest_country}
         return
+    site = entry_site(dest_country)
     data["border"] = {"level": "info", "from": origin_country, "to": dest_country,
-                      "note": f"Crossing from {origin_country} to {dest_country}: check visa and entry rules and your "
-                              "government's travel advice before you book."}  # fmt: skip
+                      "note": f"Crossing from {origin_country} to {dest_country}: visa types, fees and entry rules "
+                              f"change, so check them {'on ' + site['label'] if site else 'with ' + dest_country + chr(39) + 's official immigration site'}"
+                              " and your government's travel advice before you book.",
+                      **({"source": site} if site else {})}  # fmt: skip
 
 
 # What the guide never suggests, whatever the model wrote (the prompt asks too, but a prompt is not a guarantee):
@@ -426,17 +470,62 @@ _EXPLOITS = re.compile(
 )
 
 
+# Civet ("kopi luwak") coffee comes mostly from caged civets: never suggested, as food or as a thing to do.
+_CAGED = re.compile(r"\b(?:luwak|civet|kopi\s+luwak|weasel\s+coffee)\b", re.I)
+
+
 def humane(data: dict[str, Any]) -> int:
-    """Drop the things to do that exploit animals from a freshly written guide (in place). Returns how many went."""
+    """Drop the things to do (and foods) that exploit animals from a freshly written guide (in place). Returns how
+    many went."""
+
+    def text(x: dict[str, Any], *keys: str) -> str:
+        return " ".join(str(x.get(k) or "") for k in keys)
+
     gone = 0
     for g in data.get("destinations") or []:
-        keep = [
-            t
-            for t in g.get("things") or []
-            if not _EXPLOITS.search(" ".join(str(t.get(k) or "") for k in ("name", "what", "where")))
-        ]
-        gone += len(g.get("things") or []) - len(keep)
-        g["things"] = keep
+        keep = [t for t in g.get("things") or [] if not _EXPLOITS.search(text(t, "name", "what", "where"))
+                and not _CAGED.search(text(t, "name", "what", "where"))]  # fmt: skip
+        food = [f for f in g.get("food") or [] if not _CAGED.search(text(f, "dish", "what"))]
+        gone += len(g.get("things") or []) - len(keep) + len(g.get("food") or []) - len(food)
+        g["things"], g["food"] = keep, food
+    return gone
+
+
+# Meat and fish, in English and in the dish names travellers meet most (Indonesian/Malay, Indian, East Asian).
+_MEAT = re.compile(
+    r"\b(?:meat|chicken|mutton|lamb|beef|pork|duck|goose|turkey|veal|venison|goat|bacon|ham|sausages?|salami|"
+    r"pepperoni|fish|seafood|prawns?|shrimps?|crabs?|lobsters?|squid|octopus|calamari|oysters?|clams?|mussels?|"
+    r"anchov(?:y|ies)|tuna|salmon|keema|kheema|ayam|bebek|babi|sapi|kambing|ikan|udang|cumi|sate|satay|rendang|"
+    r"nasi\s+campur|bakso|soto|adobo|lechon|sisig|pho|sushi|sashimi|ramen|tonkotsu|yakitori|bulgogi|galbi|"
+    r"tom\s+yum|laksa|nihari|haleem|rogan\s+josh|vindaloo|galouti|tunday|kebabs?|biryani)\b",
+    re.I,
+)
+_SAYS_VEG = re.compile(r"\b(?:vegetarian|vegan|veg|meat-?free|plant-?based|tofu|tempeh|paneer)\b", re.I)
+_EGG = re.compile(r"\b(?:eggs?|omelett?e|dairy|cheese|ghee|butter|milk|yogh?urt|curd|paneer)\b", re.I)
+_ROOTS = re.compile(r"\b(?:onions?|garlic|potato(?:es)?|carrots?)\b", re.I)
+
+
+def diet_ok(diet: str | None, *texts: str | None) -> bool:
+    """Whether a dish suits the traveller's diet. Only vegetarian-type diets are checked (vegetarian, vegan, jain,
+    eggetarian); a dish that names meat or fish goes unless it says it's the vegetarian version ("tofu satay")."""
+    d = (diet or "").lower()
+    if not any(w in d for w in ("veg", "jain")):
+        return True
+    text = " ".join(t or "" for t in texts)
+    if _MEAT.search(text) and not _SAYS_VEG.search(text):
+        return False
+    if ("vegan" in d or "jain" in d) and _EGG.search(text) and "vegan" not in text.lower():
+        return False
+    return not ("jain" in d and _ROOTS.search(text))
+
+
+def diet_safe(data: dict[str, Any], diet: str | None) -> int:
+    """Drop the dishes that don't suit the trip's diet from a freshly written guide (in place). Returns how many."""
+    gone = 0
+    for g in data.get("destinations") or []:
+        food = [f for f in g.get("food") or [] if diet_ok(diet, f.get("dish"), f.get("what"))]
+        gone += len(g.get("food") or []) - len(food)
+        g["food"] = food
     return gone
 
 
@@ -445,10 +534,12 @@ class GuideMixin:
 
     async def guide(self, trip: dict[str, Any], origin: str | None = None, refresh: bool = False) -> dict[str, Any]:
         """The trip's guide: made once (or again when asked, e.g. with a starting point), then kept on the trip."""
-        origin = (origin or "").strip()[:80] or None
+        typed = (origin or "").strip()[:80] or None
         have = trip.get("guide")
-        if have and not refresh and (origin is None or origin == have.get("origin")):
+        if have and not refresh and (typed is None or typed == have.get("origin")):
             return have
+        # One typed here wins; then the one the guide already used; then the trip's own ("flying from Mumbai").
+        origin = typed or (have or {}).get("origin") or ((trip.get("request") or {}).get("origin") or "")[:80] or None
         currency = ((trip.get("budget") or {}).get("currency") or "INR").upper()
         origin_country = await self._country_of(origin) if origin else None
         raw = await ask_json(
@@ -460,6 +551,8 @@ class GuideMixin:
         border(data, origin_country, dest.get("country"))
         if dropped := humane(data):
             logger.info("guide: dropped %d animal attraction(s) the model suggested", dropped)
+        if dropped := diet_safe(data, (trip.get("request") or {}).get("diet")):
+            logger.info("guide: dropped %d dish(es) that don't suit the trip's diet", dropped)
         planned = {a["id"] for d in trip.get("days") or [] for a in d.get("activities") or []}
         data["stop_costs"] = [c for c in data["stop_costs"] if c["id"] in planned]
         await self._check_places(trip, data)

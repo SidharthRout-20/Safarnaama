@@ -187,9 +187,14 @@ export function JourneyLoader({ steps, busy, title, from, to, subtitle, ideas = 
   const latest = done.at(-1)
   // Once the place is on the map, the route ends where the trip really goes ("Pakistan" → "Islamabad").
   const placed = (done.find((s) => s.name === 'geocode')?.detail ?? '').split(/[,(;]/)[0].trim()
+  // Planning takes a minute or two: bring the progress into view as it starts (the Plan button is further down).
+  const box = useRef(null)
+  useEffect(() => {
+    box.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [])
   return (
     <MotionConfig reducedMotion="user">
-      <div className="space-y-4">
+      <div ref={box} className="scroll-mt-20 space-y-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
             <p className="text-[13px] text-ink-400">Planning</p>
