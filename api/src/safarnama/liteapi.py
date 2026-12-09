@@ -7,7 +7,8 @@ claims a booking.
 * One search per tap (never on page load), cached for 30 minutes, one rate per hotel: the core search is free within
   Nuitee's 5000:1 search-to-book ratio, and the paid "Places" and "price index" endpoints are never used.
 * Prices are the offer total the traveller pays for the stay (`offerRetailRate`, all rooms, taxes and fees as LiteAPI
-  returns them), in the trip's currency. A sandbox key returns test prices; responses say so (`sandbox`).
+  returns them), in the trip's currency. A sandbox key returns test prices; responses say so (`sandbox`) and carry
+  no booking links, since the booking site can't complete a sandbox booking.
 * The key stays on the server (`LITEAPI_KEY`) and is never logged; requests go to one fixed host.
 
 Docs: https://docs.nuitee.com/reference/post_hotels-rates, https://docs.nuitee.com/docs/deeplinking-to-whitelabel
@@ -34,9 +35,12 @@ class LiveRatesError(Exception):
 
 
 def rooms_for(people: int) -> list[dict[str, int]]:
-    """Rooms for two, the last one with whoever is left: 3 people → [{adults: 2}, {adults: 1}]."""
+    """Rooms for two; an odd one out shares the last room rather than taking a room alone (most rooms sleep three):
+    3 people → [{adults: 3}], 5 → [{adults: 2}, {adults: 3}]."""
     people = max(1, min(int(people or 1), 16))
-    return [{"adults": min(2, people - i)} for i in range(0, people, 2)]
+    rooms = [{"adults": 2} for _ in range(max(1, people // 2))]
+    rooms[-1]["adults"] += people - 2 * len(rooms)
+    return rooms
 
 
 def _https(url: Any) -> str | None:
@@ -136,11 +140,14 @@ class LiteAPI:
             raise LiveRatesError(f"Live hotel prices aren't available for this search (error {r.status_code}).")
         data = r.json()
         nights = _nights(checkin, checkout)
+        sandbox = bool(data.get("sandbox", self.sandbox))
+        # Sandbox rates are test data: the booking site can't book them (its checkout fails), so no booking links.
+        site = None if sandbox else self.site
         out = {
-            "hotels": parse_rates(data, nights=nights, site=self.site, checkin=checkin, checkout=checkout, rooms=rooms),
-            "sandbox": bool(data.get("sandbox", self.sandbox)), "checkin": checkin, "checkout": checkout,
+            "hotels": parse_rates(data, nights=nights, site=site, checkin=checkin, checkout=checkout, rooms=rooms),
+            "sandbox": sandbox, "checkin": checkin, "checkout": checkout,
             "nights": nights, "rooms": len(rooms), "people": sum(x["adults"] for x in rooms), "currency": currency,
-            "booking_site": self.site is not None, "source": "LiteAPI by Nuitee", "fetched_at": _now(),
+            "booking_site": site is not None, "source": "LiteAPI by Nuitee", "fetched_at": _now(),
         }  # fmt: skip
         self._cache[key] = (time.monotonic() + CACHE_S, out)
         return {**out, "cached": False}

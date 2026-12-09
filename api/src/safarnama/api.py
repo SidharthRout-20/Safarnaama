@@ -682,8 +682,10 @@ class GuideAddIn(In):
 
 
 def _live(svc: TripService) -> dict[str, Any]:
-    return {"enabled": svc.live is not None, "sandbox": bool(svc.live and svc.live.sandbox),
-            "booking_site": bool(svc.live and svc.live.site)}  # fmt: skip
+    sandbox = bool(svc.live and svc.live.sandbox)
+    # A sandbox key's prices are test data the booking site can't book: no booking site while it's on.
+    return {"enabled": svc.live is not None, "sandbox": sandbox,
+            "booking_site": bool(svc.live and svc.live.site and not sandbox)}  # fmt: skip
 
 
 @router.get("/{trip_id}/guide")

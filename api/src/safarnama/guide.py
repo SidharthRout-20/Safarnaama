@@ -20,7 +20,6 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
-import math
 import re
 from typing import Annotated, Any
 
@@ -29,6 +28,7 @@ from pydantic import BeforeValidator, Field
 
 from appcore.ai import Lenient, ask_json
 from safarnama import stops, travel
+from safarnama.liteapi import rooms_for
 
 logger = logging.getLogger(__name__)
 
@@ -241,11 +241,11 @@ def _times(per: str, people: int) -> int:
 def estimate(trip: dict[str, Any], guide: dict[str, Any], tier: str | None = None) -> dict[str, Any]:
     """What the trip will likely cost (low and high), at a stay level, against the budget.
 
-    Stay: rooms for two × nights × that level's room price, per destination's nights. Food and local transport: per
+    Stay: rooms (for two; an odd one out shares) × nights × that level's room price, per destination's nights. Food and local transport: per
     day. Things to do: the planned stops' usual fees. Getting there: the cheapest sensible way, there and back.
     Without a level, the best one the budget covers is chosen ("budget" if none fits)."""
     people = max(1, int((trip.get("party") or {}).get("travellers") or 1))
-    rooms = math.ceil(people / 2)
+    rooms = len(rooms_for(people))  # as the live hotel search books them: an odd one out shares a room
     days = trip.get("days") or []
     budget = (trip.get("budget") or {}).get("total")
     dests = trip.get("destinations") or [trip.get("city") or {}]

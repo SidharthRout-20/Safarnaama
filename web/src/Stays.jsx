@@ -91,6 +91,8 @@ export function StayFinder({ trip, api, dest, destIndex, window: w, tier, tiers,
   const bookable = all.filter((p) => p.live).length
   const label = LEVELS.find((l) => l.id === tier)?.label
   const canPrice = live?.enabled && w.nights > 0
+  // A sandbox (test) connection gives real hotels with made-up prices that can't be booked: say so everywhere.
+  const sample = !!(prices?.sandbox ?? live?.sandbox)
   const save = async (p) => {
     try {
       await api.savePlace(placeToSaved(p, dest.id))
@@ -107,14 +109,14 @@ export function StayFinder({ trip, api, dest, destIndex, window: w, tier, tiers,
           <h3 className="pc-head flex items-center gap-2 text-[20px] text-white"><BedDouble className="size-5" /> Places to stay</h3>
           <p className="mt-1 text-[12.5px] text-ink-400">
             Near where your days happen{prices ? ` · ${prices.nights} night${prices.nights === 1 ? '' : 's'}, ${prices.people} guest${prices.people === 1 ? '' : 's'} in ${prices.rooms} room${prices.rooms === 1 ? '' : 's'}` : ''}.
-            {bookable > 0 ? ` ${bookable} bookable with a price for your dates.` : ''}
+            {bookable > 0 ? (sample ? ` ${bookable} with sample prices (test data, not bookable).` : ` ${bookable} bookable with a price for your dates.`) : ''}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {live?.sandbox && (prices || canPrice) && <span className="pc-chip ring-1 ring-current"><FlaskConical className="size-3.5" /> Test prices (sandbox)</span>}
+          {sample && (prices || canPrice) && <span className="pc-chip ring-1 ring-current"><FlaskConical className="size-3.5" /> Sample prices · not bookable</span>}
           {canPrice && !prices && (
             <button type="button" disabled={busy} onClick={() => void loadPrices()} className="pc-pill inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-semibold disabled:opacity-60">
-              <BadgeCheck className="size-4" /> {busy ? 'Checking prices for your dates…' : 'Show live prices for your dates'}
+              <BadgeCheck className="size-4" /> {busy ? 'Checking prices for your dates…' : sample ? 'Show sample prices (test data)' : 'Show live prices for your dates'}
             </button>
           )}
         </div>
@@ -130,6 +132,11 @@ export function StayFinder({ trip, api, dest, destIndex, window: w, tier, tiers,
         )}
       </div>
       <ErrorNote message={error} />
+      {sample && prices && (
+        <p role="note" className="mt-3 rounded-xl border border-amber-400/30 bg-amber-400/[0.07] px-3 py-2 text-[12.5px] text-ink-200">
+          These prices come from a test connection: the hotels are real, the prices are made up and can't be booked. Use "Check real prices" on a hotel, or the booking sites above, for real prices and booking.
+        </p>
+      )}
       {!res && !error && <div className="mt-3"><Spinner label="Finding places to stay near your plan…" /></div>}
       {res && listed.length === 0 && <p className="mt-3 text-[13px] text-ink-400">No places to stay are mapped here yet. The booking sites above list many more{canPrice && !prices ? ', and live prices may find some' : ''}.</p>}
       <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -159,13 +166,14 @@ export function StayFinder({ trip, api, dest, destIndex, window: w, tier, tiers,
                 {h ? (
                   <div className="mt-auto flex items-end justify-between gap-2 pt-3">
                     <p>
+                      {sample && <span className="block text-[10.5px] font-semibold tracking-wide text-ink-400 uppercase">Sample price</span>}
                       <span className="pc-head block text-[22px] leading-none text-white">{wholeMoney(h.total, h.currency)}</span>
-                      <span className="text-[11.5px] text-ink-400">{shortMoney(h.per_night, h.currency)} a night, all rooms</span>
+                      <span className="text-[11.5px] text-ink-400">{shortMoney(h.per_night, h.currency)} a night, all rooms, taxes in</span>
                     </p>
                     {h.book_url ? (
                       <a href={h.book_url} target="_blank" rel="noopener noreferrer" className="pc-pill inline-flex items-center gap-1 rounded-full px-3.5 py-2 text-[12.5px] font-semibold"><ExternalLink className="size-3.5" /> Book</a>
                     ) : (
-                      <a href={googleHotels(p.name, { checkin: prices.checkin, checkout: prices.checkout })} target="_blank" rel="noopener noreferrer" className="chip"><ExternalLink className="size-3" /> Check on Google</a>
+                      <a href={googleHotels(`${p.name}, ${dest.name}`, { checkin: prices.checkin, checkout: prices.checkout })} target="_blank" rel="noopener noreferrer" className="chip"><ExternalLink className="size-3" /> {sample ? 'Check real prices' : 'Check on Google'}</a>
                     )}
                   </div>
                 ) : (
@@ -182,9 +190,10 @@ export function StayFinder({ trip, api, dest, destIndex, window: w, tier, tiers,
       </ul>
       {listed.length > shown.length && <button type="button" className="chip mt-3" onClick={() => setMore(true)}>Show {Math.min(30, listed.length) - shown.length} more</button>}
       <p className="mt-3 text-[11.5px] text-ink-500">
-        Places from OpenStreetMap contributors; prices, ratings and photos{prices ? ` as of ${new Date(prices.fetched_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''} from LiteAPI by Nuitee{prices?.sandbox ? ' (sandbox: real hotels, test prices)' : ''}.
+        Places from OpenStreetMap contributors; prices, ratings and photos{prices ? ` as of ${new Date(prices.fetched_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''} from LiteAPI by Nuitee{sample ? ' (test connection: real hotels, sample prices)' : ''}.
         {' '}Places without a price: "Prices and reviews" opens Google with your dates. Rooms and prices change until you book; you book on the booking site, never here.
-        {prices && !prices.booking_site ? ' Booking opens here once the booking site is connected.' : ''}
+        {prices && !prices.booking_site ? (sample ? ' Booking opens here once real prices are switched on.' : ' Booking opens here once the booking site is connected.') : ''}
+        {prices && !sample ? ' Totals include taxes and fees for all rooms; a booking site’s “from” price is often one room before taxes.' : ''}
       </p>
     </section>
   )

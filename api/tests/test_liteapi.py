@@ -37,8 +37,11 @@ RATES = {
 
 
 def test_rooms_hold_two_and_the_booking_link_carries_dates_and_guests():
-    assert liteapi.rooms_for(3) == [{"adults": 2}, {"adults": 1}]
-    assert liteapi.rooms_for(0) == [{"adults": 1}]
+    # an odd one out shares the last room (most rooms sleep three) instead of paying for a room alone
+    assert liteapi.rooms_for(3) == [{"adults": 3}]
+    assert liteapi.rooms_for(4) == [{"adults": 2}, {"adults": 2}]
+    assert liteapi.rooms_for(5) == [{"adults": 2}, {"adults": 3}]
+    assert liteapi.rooms_for(1) == liteapi.rooms_for(0) == [{"adults": 1}]
     url = liteapi.booking_link("https://trips.nuitee.link/", "lp1", "2026-12-14", "2026-12-17", [{"adults": 2}])
     assert url.startswith("https://trips.nuitee.link/hotels/lp1?checkin=2026-12-14&checkout=2026-12-17&occupancies=")
     occ = url.split("occupancies=")[1].replace("%3D", "=")
@@ -91,11 +94,21 @@ async def test_one_search_asks_for_one_rate_per_hotel_and_is_cached():
     assert len(calls) == 1 and again["cached"] is True  # the second look within 30 minutes costs no search
     key, body = calls[0]
     assert key == "sand_key"
-    assert body["occupancies"] == [{"adults": 2}, {"adults": 1}] and body["maxRatesPerHotel"] == 1
+    assert body["occupancies"] == [{"adults": 3}] and body["maxRatesPerHotel"] == 1
     assert body["includeHotelData"] is True and body["guestNationality"] == "IN" and body["currency"] == "INR"
     assert "placeId" not in body  # the paid Places endpoint is never needed
-    assert first["sandbox"] is True and first["rooms"] == 2 and first["nights"] == 3
-    assert first["hotels"][0]["book_url"].startswith("https://trips.nuitee.link/hotels/lp2?")
+    assert first["sandbox"] is True and first["rooms"] == 1 and first["nights"] == 3
+    # test prices can't be booked (the booking site's checkout fails on them): no booking links, no booking site
+    assert first["booking_site"] is False and all(h["book_url"] is None for h in first["hotels"])
+
+
+@pytest.mark.anyio
+async def test_a_production_key_links_each_hotel_to_the_booking_site():
+    live = liteapi.LiteAPI("prod_key", "https://trips.nuitee.link", client=mock_client([], body={**RATES, "sandbox": False}))
+    got = await live.rates(lat=32.2, lng=77.1, checkin="2026-12-14", checkout="2026-12-17", people=2, currency="INR",
+                           nationality="IN")  # fmt: skip
+    assert got["sandbox"] is False and got["booking_site"] is True
+    assert got["hotels"][0]["book_url"].startswith("https://trips.nuitee.link/hotels/lp2?")
 
 
 @pytest.mark.anyio
