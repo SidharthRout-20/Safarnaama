@@ -669,14 +669,16 @@ class GuideMixin:
                 ):
                     raise HTTPException(409, f"That's already in your plan on day {x['day']} ({a['name']}).")
         d = self._day(trip, day)  # type: ignore[attr-defined]
-        ends = [travel.to_min(a.get("time", "09:00")) + int(a.get("duration_min", 60)) for a in d["activities"]]
-        start = min(max([9 * 60, *ends]) + 15, 20 * 60)
-        start -= start % 15
         food = kind == "food"
+        minutes = 60 if food else int(item.get("minutes") or 90)
+        start = travel.free_slot(d["activities"], minutes, food)
+        if start is None:  # a full day: after its last stop (rounded up to the quarter hour), no later than 22:00
+            ends = [travel.to_min(a.get("time", "09:00")) + int(a.get("duration_min", 60)) for a in d["activities"]]
+            start = min(-(-(max([9 * 60, *ends]) + 15) // 15) * 15, 22 * 60)
         stop = {
             "name": item["where"] if food else item["name"], "lat": item["lat"], "lng": item["lng"],
             "kind": "food" if food else "outdoor", "time": f"{start // 60:02d}:{start % 60:02d}",
-            "duration_min": 60 if food else int(item.get("minutes") or 90),
+            "duration_min": minutes,
             "note": (f"Try the {item['dish']}. " if food else "") + (item.get("what") or "")[:240], "added": "guide",
         }  # fmt: skip
         before = {a["id"] for a in d["activities"]}

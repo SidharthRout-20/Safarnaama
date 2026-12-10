@@ -74,12 +74,17 @@ export function levelFor(perNight, tiers) {
   return tiers.premium ? 'premium' : 'mid'
 }
 
+// A stay whose own name says it's high end: whole luxury villas mapped as "chalet" or "apartment" ("Candolim 11br
+// Luxury Villa with private pools") are not a budget stay, whatever the map calls them.
+const LUXE = /\b(?:luxury|luxurious|private\s+pools?|pool\s+villas?|penthouse|palace|mansion|ch[aâ]teau|presidential|royal\s+suite|(?:5|five)[\s-]?stars?)\b|\b(?:[3-9]|\d{2})\s?(?:br|bhk|bedrooms?)\b/i
+
 /** Which kinds of mapped stays (OpenStreetMap) match a stay level. Stars only count where they are mapped. */
 export function fitsLevel(place, level) {
   const cat = place.category
-  if (level === 'budget') return ['guest house', 'hostel', 'apartment', 'alpine hut', 'chalet', 'motel'].includes(cat)
-  if (level === 'premium') return cat === 'hotel' && (place.stars ?? 0) >= 4
-  return cat === 'hotel' && (place.stars == null || place.stars <= 4)
+  const luxe = LUXE.test(place.name ?? '')
+  if (level === 'budget') return !luxe && ['guest house', 'hostel', 'apartment', 'alpine hut', 'chalet', 'motel'].includes(cat)
+  if (level === 'premium') return luxe || (cat === 'hotel' && (place.stars ?? 0) >= 4)
+  return !luxe && cat === 'hotel' && (place.stars == null || place.stars <= 4)
 }
 
 const core = (s) => String(s ?? '').toLowerCase().replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim()

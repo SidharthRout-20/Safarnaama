@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bookingLinks, dayAfter, googleHotels, stays, travelLinks } from './booking'
+import { bookingLinks, dayAfter, googleHotels, redbus, roomsFor, stays, travelLinks } from './booking'
 import { destinationInfo } from './choices'
 
 const jaipur = { name: 'Jaipur', country: 'India', checkin: '2026-11-23', checkout: '2026-11-26' }
@@ -46,12 +46,31 @@ describe('Safarnaama booking hand-offs', () => {
     const travel = g.find((x) => x.id === 'travel')
     expect(travel.title).toBe('Getting there (nearest airport: Kochi (COK))')
     expect(decodeURIComponent(find(g, 'travel', 'google-flights').url)).toContain('Flights to COK from Bengaluru on 2026-11-23 through 2026-11-26 for 2 adults')
-    expect(find(g, 'travel', 'redbus').url).toBe('https://www.redbus.in/bus-tickets/bengaluru-to-munnar')
+    expect(find(g, 'travel', 'redbus').url).toBe('https://www.redbus.in/bus-tickets/bengaluru-to-munnar?onward=23-Nov-2026&doj=23-Nov-2026')
   })
 
   it('only ever links to https provider sites', () => {
     for (const g of bookingLinks({ place: jaipur, from: 'Delhi', info: destinationInfo('Jaipur') }))
       for (const i of g.items) expect(i.url).toMatch(/^https:\/\/(www\.)?(google|airbnb|booking|makemytrip|irctc|redbus|getyourguide)\.(com|co\.in|in)\//)
+  })
+})
+
+describe('rooms', () => {
+  it('splits a big group across rooms on every hotel site, keeping couples and families in one', () => {
+    expect(roomsFor(2)).toEqual([2])
+    expect(roomsFor(4)).toEqual([4])
+    expect(roomsFor(5)).toEqual([3, 2])
+    expect(roomsFor(6)).toEqual([3, 3])
+    const groups = bookingLinks({ place: jaipur, adults: 6, info: destinationInfo('Jaipur') })
+    expect(find(groups, 'stay', 'booking').url).toContain('group_adults=6&no_rooms=2&')
+    expect(find(groups, 'stay', 'makemytrip').url).toContain('roomStayQualifier=3e0e3e0e&')
+  })
+})
+
+describe('redbus', () => {
+  it('opens on the travel date, not today', () => {
+    expect(redbus('Mumbai', 'Goa', '2026-12-18')).toBe('https://www.redbus.in/bus-tickets/mumbai-to-goa?onward=18-Dec-2026&doj=18-Dec-2026')
+    expect(redbus('Mumbai', 'Goa', null)).toBe('https://www.redbus.in/bus-tickets/mumbai-to-goa')
   })
 })
 
@@ -63,7 +82,7 @@ describe('travelLinks', () => {
   })
   it('books trains and buses in India on IRCTC and redBus', () => {
     expect(travelLinks({ ...base, mode: 'train' }).map((l) => l.provider)).toEqual(['irctc', 'google-maps'])
-    expect(travelLinks({ ...base, mode: 'overnight bus' })[0].url).toBe('https://www.redbus.in/bus-tickets/bengaluru-to-goa')
+    expect(travelLinks({ ...base, mode: 'overnight bus' })[0].url).toBe('https://www.redbus.in/bus-tickets/bengaluru-to-goa?onward=26-Dec-2026&doj=26-Dec-2026')
   })
   it('elsewhere, routes trains and buses on Google Maps, and cars by road', () => {
     const abroad = { ...base, country: 'Japan', from: 'Tokyo', to: 'Kyoto' }

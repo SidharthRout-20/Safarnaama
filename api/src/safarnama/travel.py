@@ -360,24 +360,99 @@ def pick_swap(places: list[dict[str, Any]], kind: str, when: dt.datetime, prefer
 
 # A food stop already covers a meal when it's named for it ("Lunch at…") or sits near the usual time.
 COVERS = {"lunch": ("11:30", "15:00"), "dinner": ("18:30", "22:00")}
+MEAL_MIN = {"lunch": 60, "dinner": 60}
+# The stop where the travellers leave town: no meal is planned after it.
+_LEAVES = re.compile(
+    r"\b(?:check[\s-]?out|depart(?:ure)?|fly\s+(?:home|back|out)|(?:to|for)\s+the\s+(?:airport|station))\b", re.I
+)
+# A night out isn't a meal: "Titos Nightclub" at 20:00 doesn't stand in for dinner, unless it also serves food.
+# A drinks-only venue is not a meal, unless its name says it serves food ("Bar & Restaurant", "Dinner at ... Club").
+# A bare "club" is left alone: lake, country and golf clubs serve meals.
+_DRINKS = re.compile(r"\b(?:night\s?clubs?|pubs?|bars?|lounges?|brewer(?:y|ies)|taverns?|discos?)\b", re.I)
+_SERVES_FOOD = re.compile(
+    r"\b(?:restaurants?|kitchens?|caf[eé]s?|dhabas?|diners?|eatery|bistros?|grills?|shacks?"
+    r"|breakfast|brunch|lunch|dinner|meals?|thalis?|buffets?)\b",
+    re.I,
+)
+
+
+def is_meal(a: dict[str, Any]) -> bool:
+    name = str(a.get("name", ""))
+    return a.get("kind") == "food" and not (_DRINKS.search(name) and not _SERVES_FOOD.search(name))
+
+
+def _busy(acts: list[dict[str, Any]]) -> list[tuple[int, int]]:
+    return sorted(
+        (to_min(a.get("time", "09:00")), to_min(a.get("time", "09:00")) + int(a.get("duration_min", 60))) for a in acts
+    )
+
+
+def fits(acts: list[dict[str, Any]], start: int, minutes: int) -> bool:
+    """Whether a stop of this length can start then without overlapping any of the day's stops."""
+    return all(start + minutes <= s or start >= e for s, e in _busy(acts))
+
+
+def next_free(acts: list[dict[str, Any]], start: int, minutes: int, latest: int = 22 * 60) -> int:
+    """The asked-for start if it is free, else the first end of a stop after it where the new stop fits (starting by
+    `latest`). The asked-for start when nothing fits, so the heads-up can flag it rather than the stop vanishing."""
+    for t in [start, *sorted(e for _, e in _busy(acts) if e > start)]:
+        if t <= latest and fits(acts, t, minutes):
+            return t
+    return start
+
+
+def free_slot(
+    acts: list[dict[str, Any]], minutes: int, food: bool = False, within: tuple[str, str] | None = None
+) -> int | None:
+    """The first start time (minutes after midnight) where a new stop of this length fits between the day's stops,
+    with 15 minutes to get there: a meal at lunch or dinner time (11:30-15:00, 18:30-22:00), anything else between
+    09:00 and 20:00, or only inside `within` when given.
+    None when the day has no such gap."""
+    busy = _busy(acts)
+    windows = [within] if within else [COVERS["lunch"], COVERS["dinner"]] if food else [("09:00", "20:00")]
+    for lo, hi in windows:
+        t = to_min(lo)
+        while t <= to_min(hi):
+            if all(t + minutes + 15 <= s or t >= e + 15 for s, e in busy):
+                return t
+            t += 15
+    return None
+
+
+def left_at(acts: list[dict[str, Any]]) -> int | None:
+    """When the travellers leave town that day ("Check out and leave", "Head to the airport"), or None. An early
+    "departure to the Rann" with sights after it is a day trip, not leaving."""
+    starts = [to_min(a.get("time", "09:00")) for a in acts]
+    sights = [t for a, t in zip(acts, starts, strict=True) if a.get("kind") not in ("food", "transit")]
+    leaves = [t for a, t in zip(acts, starts, strict=True)
+              if a.get("kind") != "food" and _LEAVES.search(str(a.get("name", "")))]  # fmt: skip
+    return next((t for t in sorted(leaves) if not any(s > t for s in sights)), None)
 
 
 def meal_gaps(acts: list[dict[str, Any]]) -> list[tuple[str, str]]:
-    """Meal slots ("lunch"/"dinner", "HH:MM") the day is missing, timed after the stop in progress."""
+    """Meal slots ("lunch"/"dinner", "HH:MM") the day is missing, timed after the stop in progress, never overlapping
+    another stop and never after the travellers have left."""
+    gone = left_at(acts)
     gaps = []
     for label, window in (("lunch", LUNCH), ("dinner", DINNER)):
         if any(
-            a.get("kind") == "food"
-            and (label in str(a.get("name", "")).lower() or in_window(a.get("time", ""), COVERS[label]))
+            is_meal(a) and (label in str(a.get("name", "")).lower() or in_window(a.get("time", ""), COVERS[label]))
             for a in acts
         ):
             continue
         ends = [to_min(a.get("time", "09:00")) + int(a.get("duration_min", 60)) for a in acts]
         inside = [e for e in ends if to_min(window[0]) <= e <= to_min(window[1]) - 45]
-        start = min(inside) if inside else to_min(window[0]) + 30
+        start = math.ceil((min(inside) if inside else to_min(window[0]) + 30) / 5) * 5
         if label == "dinner" and acts and max(ends) < to_min(window[0]) - 120:
             continue  # the day ends well before dinner
-        gaps.append((label, to_hhmm(math.ceil(start / 5) * 5)))
+        minutes = MEAL_MIN[label]
+        if not fits(acts, start, minutes):  # never on top of another stop: the next free gap at that meal time
+            start = free_slot(acts, minutes, within=COVERS[label])  # type: ignore[assignment]
+            if start is None:
+                continue  # busy right through it (a theme park, a long drive): they eat where they are
+        if gone is not None and start + minutes > gone:
+            continue  # they have checked out and left by then
+        gaps.append((label, to_hhmm(start)))
     return gaps
 
 

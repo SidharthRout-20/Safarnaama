@@ -285,6 +285,7 @@ class StopIn(In):
     near: str | None = Field(None, max_length=120)
     osm_id: str | None = Field(None, max_length=40)
     added: Literal["nearby", "discovery", "companion", "saved", "manual"] | None = None
+    replaces: str | None = Field(None, max_length=40)  # swap: the stop this one takes the place of
 
 
 class ActivityPatch(In):

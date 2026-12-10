@@ -68,12 +68,20 @@ export function stays(trip) {
  * Booking links for one destination, grouped. `place` = { name, country, checkin, checkout }, `adults` ≥ 1,
  * `from` = where the traveller sets off (optional), `info` = optional known codes { iata, mmt, airport }.
  */
+/** Adults per room: up to four share one, a bigger group is split evenly (6 → [3, 3], 5 → [3, 2]), so a group of
+ * friends isn't searching for a single six-person room. */
+export function roomsFor(adults) {
+  const count = Math.ceil(adults / 4)
+  return Array.from({ length: count }, (_, i) => Math.floor(adults / count) + (i < adults % count ? 1 : 0))
+}
+
 export function bookingLinks({ place, adults = 2, from = '', info = {} }) {
   const { name, country, checkin, checkout } = place
   const where = country && country !== name ? `${name}, ${country}` : name
   const india = /^india$/i.test(country ?? '')
   const dated = !!(checkin && checkout)
   const n = Math.max(1, Math.min(adults || 2, 16))
+  const rooms = roomsFor(n)
   const groups = []
 
   const stay = [
@@ -87,14 +95,14 @@ export function bookingLinks({ place, adults = 2, from = '', info = {} }) {
     },
     {
       provider: 'booking', label: 'Booking.com', prefilled: 'place',
-      url: `https://www.booking.com/searchresults.html?ss=${enc(where)}${dated ? `&checkin=${checkin}&checkout=${checkout}` : ''}&group_adults=${n}&no_rooms=1&group_children=0`,
+      url: `https://www.booking.com/searchresults.html?ss=${enc(where)}${dated ? `&checkin=${checkin}&checkout=${checkout}` : ''}&group_adults=${n}&no_rooms=${rooms.length}&group_children=0`,
     },
   ]
   if (india) {
     stay.splice(1, 0, info.mmt
       ? {
           provider: 'makemytrip', label: 'MakeMyTrip', prefilled: false,
-          url: `https://www.makemytrip.com/hotels/hotel-listing/?${dated ? `checkin=${mmdd(checkin)}&checkout=${mmdd(checkout)}&` : ''}city=${info.mmt}&country=IN&locusId=${info.mmt}&locusType=city&roomStayQualifier=${n}e0e&searchText=${enc(name)}`,
+          url: `https://www.makemytrip.com/hotels/hotel-listing/?${dated ? `checkin=${mmdd(checkin)}&checkout=${mmdd(checkout)}&` : ''}city=${info.mmt}&country=IN&locusId=${info.mmt}&locusType=city&roomStayQualifier=${rooms.map((r) => `${r}e0e`).join('')}&searchText=${enc(name)}`,
         }
       : { provider: 'makemytrip', label: 'MakeMyTrip', prefilled: false, url: `https://www.makemytrip.com/hotels/${slug(name)}-hotels.html` })
   }
@@ -111,7 +119,7 @@ export function bookingLinks({ place, adults = 2, from = '', info = {} }) {
     if (india) {
       go.push(
         { provider: 'irctc', label: 'Trains on IRCTC', prefilled: false, url: 'https://www.irctc.co.in/nget/train-search' },
-        { provider: 'redbus', label: 'Buses on redBus', prefilled: false, url: `https://www.redbus.in/bus-tickets/${slug(from)}-to-${slug(name)}` },
+        { provider: 'redbus', label: 'Buses on redBus', prefilled: !!checkin, url: redbus(from, name, checkin) },
       )
     }
     groups.push({ id: 'travel', title: info.airport ? `Getting there (nearest airport: ${info.airport})` : 'Getting there', items: go })
@@ -129,6 +137,17 @@ export function bookingLinks({ place, adults = 2, from = '', info = {} }) {
     items: [{ provider: 'google-maps', label: 'Restaurants on Google Maps', prefilled: true, url: `https://www.google.com/maps/search/${enc(`restaurants in ${where}`).replace(/%20/g, '+')}` }],
   })
   return groups.map((g) => ({ ...g, items: g.items.map((i) => ({ ...i, url: withAffiliate(i.provider, i.url) })) }))
+}
+
+
+/** redBus's route page, on the travel date when there is one (it reads onward/doj as 18-Dec-2026; without them it
+ * opens on today). */
+export function redbus(from, to, date) {
+  const url = `https://www.redbus.in/bus-tickets/${slug(from)}-to-${slug(to)}`
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date ?? '')
+  if (!m) return url
+  const day = `${m[3]}-${MONTHS[Number(m[2]) - 1].slice(0, 3)}-${m[1]}`
+  return `${url}?onward=${day}&doj=${day}`
 }
 
 /** Google Maps directions (the documented Maps URLs format), by road or by public transport. */
@@ -158,7 +177,7 @@ export function travelLinks({ mode, from, to, date, back, adults = 2, country = 
   }
   if (/bus|coach/.test(kind)) {
     return india
-      ? [{ provider: 'redbus', label: 'Book on redBus', url: `https://www.redbus.in/bus-tickets/${slug(from)}-to-${slug(to)}` }]
+      ? [{ provider: 'redbus', label: 'Book on redBus', url: redbus(from, to, date) }]
       : [{ provider: 'google-maps', label: 'Buses on Google Maps', url: directions(from, to, 'transit') }]
   }
   if (/car|drive|road|taxi|cab/.test(kind)) return [{ provider: 'google-maps', label: 'Driving route', url: directions(from, to, 'driving') }]

@@ -1618,7 +1618,7 @@ class TripService(TripEcosystem, GuideMixin):
                                                 f"{pick['distance_m']} m away", "vegetarian-friendly" if pick.get("veg") else None]))  # fmt: skip
                 d["activities"] = self._insert(d["activities"], {
                     "time": hhmm, "name": pick["name"], "place_query": pick["name"], "kind": "food",
-                    "duration_min": 60 if label == "lunch" else 75, "note": note, "id": new_id(), "votes": {},
+                    "duration_min": travel.MEAL_MIN[label], "note": note, "id": new_id(), "votes": {},
                     "lat": pick["lat"], "lng": pick["lng"], "label": pick["name"], "added": "meal",
                 })  # fmt: skip
                 added += 1

@@ -91,7 +91,8 @@ def outside_dates(text: str | None, start: dt.date | None, days: int) -> list[di
 # ── nights: "4 nights in Ubud then 3 in Uluwatu" is 7 nights, so 8 days ──────
 _NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 _N = r"(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)"
-_NIGHTS = re.compile(rf"\b{_N}\s*(?:nights?|nts?)\b", re.I)
+# "3 nights", "three nts", and the package shorthand "3N Ubud + 2N Seminyak" / "3N/4D"
+_NIGHTS = re.compile(rf"\b(?:{_N}\s*(?:nights?|nts?)|(\d{{1,2}})n)\b", re.I)
 # "... then 3 in Uluwatu", "..., 2 more at Canggu": a count after a stated number of nights, without the word
 _MORE = re.compile(rf"^\s*(?:,|;|\+|and|then|&|followed by)\s*(?:then\s+)?{_N}\s+(?:more\s+)?(?:in|at)\b", re.I)
 
@@ -113,14 +114,21 @@ def night_stays(text: str | None) -> list[tuple[int, str | None]]:
     for m in _NIGHTS.finditer(text or ""):
         rest = (text or "")[m.end() :]
         place = _FIRST_PLACE.match(rest)
-        out.append((_n(m.group(1)), place.group(1).strip() if place else None))
+        out.append((_n(m.group(1) or m.group(2)), place.group(1).strip() if place else None))
         tail = rest[place.end() :] if place else rest
         while more := _MORE.match(tail):
             tail = tail[more.end() :]
             place = _NEXT_PLACE.match(tail)
             out.append((_n(more.group(1)), place.group(1).strip() if place else None))
             tail = tail[place.end() :] if place else tail
-    return [(n, p) for n, p in out if 0 < n <= 30]
+    out = [(n, p) for n, p in out if 0 < n <= 30]
+    # A total and its breakdown ("5 nights in Bali: 3 in Ubud then 2 in Seminyak", or the total last): the total is
+    # not a stay of its own.
+    if len(out) >= 3 and out[0][0] == sum(n for n, _ in out[1:]):
+        out = out[1:]
+    elif len(out) >= 3 and out[-1][0] == sum(n for n, _ in out[:-1]):
+        out = out[:-1]
+    return out
 
 
 def nights(text: str | None) -> list[int]:

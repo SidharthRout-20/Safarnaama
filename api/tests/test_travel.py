@@ -69,6 +69,59 @@ def test_a_lunch_the_planner_already_gave_is_never_doubled():
     assert travel.meal_gaps(acts) == []
 
 
+def test_a_stop_added_to_a_day_goes_in_a_free_gap_not_on_top_of_another():
+    day = [
+        {"time": "11:30", "name": "Panjim Market", "duration_min": 60},
+        {"time": "13:00", "name": "Fontainhas", "duration_min": 90},
+        {"time": "17:30", "name": "Miramar Beach", "duration_min": 90},
+        {"time": "20:00", "name": "Titos Nightclub", "duration_min": 150},
+    ]
+    assert travel.to_hhmm(travel.free_slot(day, 60, food=True)) == "14:45"  # lunch, after Fontainhas
+    assert travel.to_hhmm(travel.free_slot(day, 90)) == "09:00"
+    packed = [{"time": f"{h:02d}:00", "duration_min": 60} for h in range(9, 23)]
+    assert travel.free_slot(packed, 60, food=True) is None
+
+
+def test_a_nightclub_is_not_dinner_but_a_bar_and_restaurant_is():
+    day = [
+        {"time": "17:30", "name": "Miramar Beach", "kind": "outdoor", "duration_min": 90, "lat": 15.4, "lng": 73.8},
+        {"time": "20:00", "name": "Titos Nightclub", "kind": "food", "duration_min": 150, "lat": 15.5, "lng": 73.7},
+        {"time": "12:30", "name": "Panjim Market", "kind": "food", "duration_min": 60, "lat": 15.4, "lng": 73.8},
+    ]
+    assert [label for label, _ in travel.meal_gaps(day)] == ["dinner"]
+    day[1]["name"] = "Britto's Bar & Restaurant"
+    assert travel.meal_gaps(day) == []
+    day[1]["name"] = "Dinner & Live Music at Hongdae Club Evans"  # the name says it is dinner
+    assert travel.meal_gaps(day) == []
+    day[1]["name"] = "Kandy Lake Club"  # a members' club with a dining room, not a nightclub
+    assert travel.meal_gaps(day) == []
+
+
+def test_a_missing_meal_never_lands_on_another_stop_or_after_check_out():
+    def stop(time, name, minutes, kind="outdoor"):
+        return {"time": time, "name": name, "duration_min": minutes, "kind": kind}
+
+    # From the recorded Singapore trip: five hours at Universal Studios right through lunch, so no lunch slot on top
+    theme_park = [stop("09:00", "Breakfast at your stay", 45, "food"), stop("09:55", "Universal Studios", 300, "indoor"),
+                  stop("19:00", "Makansutra Gluttons Bay", 75, "food")]  # fmt: skip
+    assert travel.meal_gaps(theme_park) == []
+    # Ladakh: lunch would clash with Pangong Lake at 13:00, so it moves to the free gap before it
+    drive = [stop("07:00", "Breakfast at your stay", 40, "food"), stop("10:30", "Changla Pass", 30),
+             stop("13:00", "Pangong Lake", 150)]  # fmt: skip
+    (label, hhmm), *_ = travel.meal_gaps(drive)
+    assert label == "lunch" and travel.fits(drive, travel.to_min(hhmm), travel.MEAL_MIN["lunch"])
+    # Udaipur's last day: they check out at 12:30, so no lunch and no dinner after that
+    last_day = [stop("08:30", "Breakfast at your stay", 60, "food"), stop("10:00", "Sajjangarh Palace", 120),
+                stop("12:30", "Check out and leave", 60, "transit")]  # fmt: skip
+    assert travel.meal_gaps(last_day) == []
+    last_day[-1]["time"], last_day[-1]["name"] = "15:30", "Head to the airport"
+    assert [label for label, _ in travel.meal_gaps(last_day)] == ["lunch"]
+    # Bhuj: an early "departure to the Rann" with sights after it is a day trip, so dinner is still planned
+    rann = [stop("04:30", "Early departure to Rann", 150, "transit"), stop("12:00", "Lunch at a dhaba", 60, "food"),
+            stop("17:30", "Sunset at the Rann", 60)]  # fmt: skip
+    assert [label for label, _ in travel.meal_gaps(rann)] == ["dinner"]
+
+
 def test_meal_gaps_and_picking_a_nearby_restaurant():
     acts = [act(0, "09:00", dur=120), act(1, "11:30", dur=90), act(2, "15:00", dur=120), act(3, "18:00", dur=90)]
     gaps = travel.meal_gaps(acts)

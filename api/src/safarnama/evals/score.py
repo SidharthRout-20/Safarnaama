@@ -12,6 +12,7 @@ Metrics, per plan and aggregated (rates with 95% Wilson intervals, times as p50 
 * unverified places: mappable stops found neither on OpenStreetMap nor on Wikidata (possibly invented);
 * nested or repeated: pairs of stops that are one visit (a peak inside a park, the same place twice) still in the plan;
 * feasible: no overlapping, too-late or closed-at-visit stop, no leg over 5 hours, no day over 16 hours;
+* meals covered: days with lunch and dinner where the day spans them (not after check-out, not through a theme park);
 * budget: the guide's estimate (at the trip's stay level) against the stated budget: within, or over by how much;
 * time to a full plan, time to a guide, tokens and USD per trip (list prices, also on a free tier).
 """
@@ -88,6 +89,15 @@ def plan_metrics(case: dict[str, Any]) -> dict[str, Any]:
             problems.append(f"day {d.get('day')}: a leg over {LONGEST_LEG_MIN // 60} h")
         if _day_minutes(d) > LONGEST_DAY_MIN:
             problems.append(f"day {d.get('day')}: over 16 h")
+        acts = sorted(d.get("activities") or [], key=lambda a: travel.to_min(a.get("time", "09:00")))
+        for a, b in zip(acts, acts[1:], strict=False):  # the schedule itself, not only the checks it was given
+            if travel.to_min(a.get("time", "09:00")) + int(a.get("duration_min", 60)) > travel.to_min(
+                b.get("time", "09:00")
+            ):
+                problems.append(f"day {d.get('day')}: {a.get('name')} runs into {b.get('name')}")
+    meal_gaps = [
+        f"day {d.get('day')}: no {label}" for d in days for label, _ in travel.meal_gaps(d.get("activities") or [])
+    ]
     est = case.get("estimate") or {}
     budget = est.get("budget")
     over_pct = None
@@ -102,6 +112,7 @@ def plan_metrics(case: dict[str, Any]) -> dict[str, Any]:
         "id": case["id"], "valid": valid, "repaired": repaired, "error": case.get("error"),
         "mappable": len(mappable), "pinned": len(pinned), "unverified": unverified, "nested": nested,
         "folded": len(trip.get("folded") or []), "feasible": valid and not problems, "problems": problems,
+        "meal_gaps": meal_gaps, "days": len(days),
         "budget": budget, "over_pct": over_pct, "within_budget": None if over_pct is None else over_pct <= 0,
         "flagged_over": est.get("status") in ("over", "tight") if trap_over else None, "trap_over": trap_over,
         "plan_ms": case.get("plan_ms"), "guide_ms": case.get("guide_ms"),
@@ -163,6 +174,7 @@ def summarise(run: dict[str, Any]) -> dict[str, Any]:
         "nested_plans": _rate(sum(1 for m in ok if m["nested"]), len(ok)),
         "folded": sum(m["folded"] for m in ok),
         "feasible": _rate(sum(1 for m in ok if m["feasible"]), len(ok)),
+        "meals_covered": _rate(sum(m["days"] for m in ok) - sum(len(m["meal_gaps"]) for m in ok), sum(m["days"] for m in ok)),
         "within_budget": _rate(sum(1 for m in budgeted if m["within_budget"]), len(budgeted)),
         "over_budget_median_pct": _q([m["over_pct"] for m in budgeted if m["over_pct"] > 0], 0.5),
         "too_small_budget_flagged": _rate(sum(1 for m in traps if m["flagged_over"]), len(traps)),

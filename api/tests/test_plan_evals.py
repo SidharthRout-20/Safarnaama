@@ -28,7 +28,7 @@ GOOD = _case(
             "day": 1,
             "activities": [
                 _act("Tata Tea Museum", kind="indoor"),
-                _act("Breakfast at your stay", None, None),
+                _act("Breakfast at your stay", None, None, time="08:00"),
                 _act("Mattupetty Dam", 10.1, 77.12, time="13:00"),
             ],
         }
@@ -93,3 +93,10 @@ def test_every_recorded_run_scores():
     for provider, run in score.latest_runs().items():
         s = score.summarise(run)
         assert s["provider"] == provider and s["cases"] + len(s["unmeasured"]) == len(run["cases"])
+
+
+def test_an_overlapping_schedule_is_not_feasible_even_if_its_checks_missed_it():
+    clash = _case("clash", [{"day": 1, "activities": [_act("Tea Museum", time="10:00", duration_min=90),
+                                                       _act("Mattupetty Dam", 10.1, 77.12, time="11:00")]}])  # fmt: skip
+    m = score.plan_metrics(clash)
+    assert not m["feasible"] and any("runs into" in p for p in m["problems"])

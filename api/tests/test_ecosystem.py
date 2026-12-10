@@ -311,6 +311,24 @@ def test_itinerary_editing_labels_pins_and_section_regeneration(env):
     t = c.delete(f"/api/trips/{tid}/activities/{tower['id']}", headers=h).json()
     assert tower["id"] not in [a["id"] for d in t["days"] for a in d["activities"]]
 
+    # a stop asked for on top of another one goes to the next free gap; a swap takes the old stop's place in one step
+    museum = {"name": "Museu do Oriente", "lat": 38.70, "lng": -9.17, "time": "08:30", "duration_min": 60}
+    t = c.post(f"/api/trips/{tid}/days/1/stops", json=museum, headers=h).json()
+    acts = sorted(t["days"][0]["activities"], key=lambda a: a["time"])
+    added = next(a for a in acts if a["name"] == "Museu do Oriente")
+    assert added["time"] != "08:30"
+    for a, b in zip(acts, acts[1:], strict=False):
+        hh, mm = map(int, a["time"].split(":"))
+        bh, bm = map(int, b["time"].split(":"))
+        assert hh * 60 + mm + a["duration_min"] <= bh * 60 + bm, (a["name"], b["name"])
+    swap = {**museum, "name": "Museu do Azulejo", "time": added["time"], "replaces": added["id"]}
+    t = c.post(f"/api/trips/{tid}/days/1/stops", json=swap, headers=h).json()
+    names = {a["name"]: a for a in t["days"][0]["activities"]}
+    assert "Museu do Oriente" not in names and names["Museu do Azulejo"]["time"] == added["time"]
+    bad = {**museum, "name": "Nowhere", "replaces": "nope"}
+    assert c.post(f"/api/trips/{tid}/days/1/stops", json=bad, headers=h).status_code == 404
+    c.delete(f"/api/trips/{tid}/activities/{names['Museu do Azulejo']['id']}", headers=h)
+
     day2_before = t["days"][1]["activities"]
     assert c.post(f"/api/trips/{tid}/replan", json={"event": "Heavy rain", "days": [2]}, headers=h).status_code == 422
     out = c.post(f"/api/trips/{tid}/replan", json={"event": "Heavy rain on day 1", "days": [1]}, headers=h).json()
@@ -796,6 +814,24 @@ def test_companion_can_change_the_headcount_and_add_days_but_only_sensibly():
         ("extend_trip", None, 1),
     ]
     assert all(s["confirm"] for s in out)  # nothing changes until the traveller taps
+
+
+def test_the_companion_sees_every_day_even_before_the_trip(settings):
+    class Seen(LLM):
+        async def complete(self, system, messages, *, short=False):
+            if "travel companion" in (system or "").lower():
+                self.asked = messages[-1]["content"]
+            return await super().complete(system, messages, short=short)
+
+    app, llm = client_for(settings, Seen())
+    with TestClient(app) as c:
+        app.state.trips.tools = Tools()
+        h = owner(c)
+        tid = plan_trip(c, h)["id"]
+        r = c.post(f"/api/trips/{tid}/companion", json={"message": "What's on day 2?", "local_time": "2030-04-20T10:00"},
+                   headers=h)  # fmt: skip
+        assert r.status_code == 200, r.text
+        assert "Jerónimos Monastery" in llm.asked and "Castelo de São Jorge" in llm.asked
 
 
 def test_the_companion_sees_the_cost_estimate_the_trip_page_shows():

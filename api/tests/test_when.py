@@ -58,3 +58,17 @@ def test_night_stays_keep_the_places_named():
     assert when.night_stays(text) == [(4, "Ubud"), (3, "Uluwatu")]
     assert when.night_stays("2 nights in Paris, 3 nights in Rome with my partner") == [(2, "Paris"), (3, "Rome")]
     assert when.night_stays("5 nights for a couple") == [(5, None)]
+
+
+def test_a_total_and_its_breakdown_are_not_counted_twice():
+    said = "5 nights in Bali for a couple from 15 January: 3 nights in Ubud then 2 in Seminyak, from Delhi"
+    assert when.night_stays(said) == [(3, "Ubud"), (2, "Seminyak")]
+    assert when.nights("3 nights in Ubud then 2 in Seminyak, 5 nights in all") == [3, 2]
+    assert when.nights("4 nights in Ubud then 3 in Uluwatu") == [4, 3]  # no total: both are stays
+
+
+def test_package_shorthand_nights_are_read():
+    assert when.nights("3N Ubud + 2N Seminyak") == [3, 2]
+    assert when.nights("Goa 3N/4D package") == [3]
+    assert when.nights("3n Munnar, 2n Alleppey") == [3, 2]
+    assert when.nights("a 4WD drive in Leh, 2 nights") == [2]  # "4WD" is not nights

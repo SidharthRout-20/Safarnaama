@@ -431,9 +431,19 @@ class TripEcosystem:
             if hit is None:
                 raise HTTPException(422, f"Couldn't find “{stop['name']}” near {dest['name']}. Add it from Explore.")
             stop = {**stop, "lat": hit["lat"], "lng": hit["lng"], "label": hit.get("label")}
+        replaces = stop.pop("replaces", None)
+        if replaces:  # a swap: the new stop takes the old one's place in one step
+            if not any(a["id"] == replaces for a in d["activities"]):
+                raise HTTPException(404, "The stop to swap out isn't on this day.")
+            d["activities"] = [a for a in d["activities"] if a["id"] != replaces]
         act = {"added": stop.pop("added", None) or "manual", **{k: v for k, v in stop.items() if v is not None},
                "id": new_id(), "votes": {}, "place_query": stop["name"]}  # fmt: skip
         act.setdefault("label", stop["name"])
+        # never on top of another stop: the asked-for time if free, else the next gap that day
+        start = travel.next_free(
+            d["activities"], travel.to_min(act.get("time", "12:00")), int(act.get("duration_min", 60))
+        )
+        act["time"] = travel.to_hhmm(start)
         d["activities"] = self._insert(d["activities"], act)  # type: ignore[attr-defined]
         await self._refresh_days(trip, [d])
         return self._save_trip(trip, {"days": trip["days"]})
@@ -751,9 +761,13 @@ class TripEcosystem:
             "spent": {k: budget[k] for k in ("currency", "actual_total")}, "budget_total": budget.get("budget_total"),
             "bookings": bookings, "preferences": (trip.get("request") or {}).get("interests"),
             "diet": (trip.get("request") or {}).get("diet"),
+            # Every day in short, so questions asked before the trip (or about another day) see the whole plan.
+            "plan": [{"day": d["day"], "date": d.get("date"),
+                      "stops": [f"{a.get('time')} {a.get('name')} (id {a['id']})" for a in d["activities"]]}
+                     for d in trip["days"]],
         }  # fmt: skip
         history = [f"{m['role']}: {m['text'][:300]}" for m in (trip.get("companion") or [])[-6:]]
-        prompt = (f"CONTEXT:\n{clip(str(context), 6000)}\n\nCANDIDATE PLACES:\n{listing}\n\n"
+        prompt = (f"CONTEXT:\n{clip(str(context), 9000)}\n\nCANDIDATE PLACES:\n{listing}\n\n"
                   + (f"RECENT CONVERSATION:\n{chr(10).join(history)}\n\n" if history else "")
                   + f"TRAVELLER: {message}")  # fmt: skip
         out = await ask_json(

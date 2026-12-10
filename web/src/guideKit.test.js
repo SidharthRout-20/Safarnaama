@@ -23,6 +23,15 @@ describe('the trip guide helpers', () => {
     expect(fitsLevel({ category: 'hotel' }, 'mid')).toBe(true)
   })
 
+  it('never show a luxury villa as a budget stay, whatever the map calls it', () => {
+    for (const name of ['4BR Luxury Villa Utopia with private pool', 'Candolim Area 11br Luxury Villa Majestic Grande', 'Candolim 3br Villa Son', '3BR Penthouse Sky', 'Seaview 5-Star Resort', 'Château Belle Vue', 'Heritage Mansion Stay']) {
+      expect(fitsLevel({ name, category: 'chalet' }, 'budget')).toBe(false)
+      expect(fitsLevel({ name, category: 'chalet' }, 'premium')).toBe(true)
+    }
+    expect(fitsLevel({ name: 'Villa Goesa Guest House', category: 'guest house' }, 'budget')).toBe(true)
+    expect(fitsLevel({ name: 'Anjuna 2BR Apartment', category: 'apartment' }, 'budget')).toBe(true)
+  })
+
   it('know what is already planned, and suggest the lightest day for something new', () => {
     const trip = { days: [{ day: 1, activities: [{ name: 'Hadimba Temple' }, { name: 'Mall Road' }] }, { day: 2, activities: [{ name: 'Solang Valley' }] }] }
     expect(inPlan(trip, ' hadimba temple ')).toBe(true)

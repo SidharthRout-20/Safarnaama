@@ -871,10 +871,7 @@ function Itinerary({ trip, api, owner, keep, setNote, setError, onBook, setPins,
                                     <li key={p.name} className="flex items-center gap-2 text-[12.5px]">
                                       <span className="min-w-0 flex-1 truncate text-white">{p.name} <span className="text-ink-400">· {p.category} · {p.distance_m} m</span></span>
                                       {p.planned ? <span className="text-ink-500">in plan</span> : (
-                                        <button type="button" className="chip" onClick={() => void run('Swapping…', async () => {
-                                          await api.addStop(d.day, { name: p.name, lat: p.lat, lng: p.lng, kind: 'indoor', time: a.time, duration_min: a.duration_min, added: 'discovery', distance_m: p.distance_m, near: a.name, ...(p.opening_hours ? { opening_hours: p.opening_hours } : {}), ...(p.website ? { website: p.website } : {}) })
-                                          return api.deleteActivity(a.id)
-                                        }, (t) => { keep(t); setAlts(null); setNote(`Swapped ${a.name} for ${p.name}.`) })}>Swap in</button>
+                                        <button type="button" className="chip" onClick={() => void run('Swapping…', () => api.addStop(d.day, { name: p.name, lat: p.lat, lng: p.lng, kind: 'indoor', time: a.time, duration_min: a.duration_min, added: 'discovery', distance_m: p.distance_m, near: a.name, replaces: a.id, ...(p.opening_hours ? { opening_hours: p.opening_hours } : {}), ...(p.website ? { website: p.website } : {}) }), (t) => { keep(t); setAlts(null); setNote(`Swapped ${a.name} for ${p.name}.`) })}>Swap in</button>
                                       )}
                                     </li>
                                   ))}
