@@ -8,6 +8,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import SettingsConfigDict
 
 from appcore.settings import CoreSettings
@@ -26,6 +27,11 @@ class SafarnamaSettings(CoreSettings):
     data_dir: Path = API_DIR / "data"
     # Any localhost port during development; the deployed frontend is added with FRONTEND_URL / CORS_ORIGINS.
     cors_origin_regex: str = r"http://(localhost|127\.0\.0\.1)(:\d+)?"
+    # Claude Haiku first, within this many US dollars a month (with ANTHROPIC_API_KEY); then Groq. 0 = Groq only.
+    # See safarnama.paid.
+    claude_budget_usd: float = Field(
+        0.0, ge=0, le=100, validation_alias=AliasChoices("SAFARNAAMA_CLAUDE_BUDGET_USD", "claude_budget_usd")
+    )
 
 
 @lru_cache

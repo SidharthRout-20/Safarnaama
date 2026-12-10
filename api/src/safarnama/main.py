@@ -27,6 +27,7 @@ from appcore.settings import database_hint
 from safarnama import api
 from safarnama.capacity import Capacity
 from safarnama.liteapi import LiteAPI
+from safarnama.paid import haiku_first
 from safarnama.service import Tools, TripService
 from safarnama.settings import SafarnamaSettings, get_settings
 
@@ -44,8 +45,13 @@ def create_app(
 
     def get_llm() -> ChatLLM:  # built on first use, so the service starts without an API key
         if "llm" not in llm:
-            llm["llm"] = llm_factory(settings)
+            base = llm_factory(settings)
+            llm["llm"] = haiku_first(base, store, settings) or base  # Claude Haiku within its budget, then Groq
         return llm["llm"]
+
+    def on_claude() -> bool:
+        current = get_llm() if settings.claude_budget_usd > 0 else None
+        return bool(current is not None and getattr(current, "ready", None) and current.ready())
 
     app = FastAPI(title="Safarnaama API", version="1.0.0", docs_url=None if settings.is_production else "/docs")
     store = DocStore(settings.data_dir / "tripweaver.sqlite3", settings.db_url)
@@ -53,7 +59,7 @@ def create_app(
     app.state.trips = TripService(store, get_llm, tools)
     app.state.trips.live = LiteAPI.from_settings(settings)  # None without LITEAPI_KEY: live hotel prices off
     if settings.environment != "test":
-        app.state.trips.capacity = Capacity(store)  # plans counted across every server copy
+        app.state.trips.capacity = Capacity(store, relaxed=on_claude)  # counted across every server copy
     app.state.accounts = accounts_from(settings.neon_auth_base_url)  # None: sign-in off
 
     app.add_middleware(ErrorsAsJSON)  # inside CORS: even a crash answers with CORS headers

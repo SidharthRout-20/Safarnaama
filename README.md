@@ -31,9 +31,10 @@ real places, weather and routes, book through the providers, and keep bookings, 
 Free providers only (no keys): Open-Meteo, Photon / Nominatim / Overpass (OpenStreetMap), OSRM, Frankfurter. The model
 calls go through `appcore`'s central Groq router (tasks `tripweaver.*`, registered in
 [`api/src/safarnama/tasks.py`](api/src/safarnama/tasks.py); the prefix keeps Safarnaama's former name so quota history
-stays continuous). Inside the portfolio, the control room (`/control`) can move these tasks to Claude Haiku within a
-monthly budget (USD 15 by default); when the budget is spent they fall back to Groq. Receipt reading always stays on
-Groq. Every model call is logged with its provider, tokens, time and list-price cost (never the prompt), so the Quality
+stays continuous). With `ANTHROPIC_API_KEY` and `SAFARNAAMA_CLAUDE_BUDGET_USD` set, text calls go to Claude Haiku 5.5
+first (low effort, thinking off) until that month's metered spend reaches the budget, then back to Groq; a Haiku call
+that fails is retried on Groq ([`paid.py`](api/src/safarnama/paid.py)). Receipt reading always stays on Groq's vision
+model. Every model call is logged with its provider, tokens, time and list-price cost (never the prompt), so the Quality
 page shows the cost per trip.
 
 ## Layout

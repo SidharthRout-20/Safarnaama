@@ -1,7 +1,7 @@
 """Owner-run live evaluation: plans every golden trip with a real model and real map services, records the result.
 
     python -m safarnama.evals --provider groq            # the site's Groq router (free tier: paced, ~1 trip/minute)
-    python -m safarnama.evals --provider anthropic       # Claude Haiku 5.5, effort low (needs ANTHROPIC_API_KEY)
+    python -m safarnama.evals --provider anthropic       # Claude Haiku 5.5 as the site runs it (safarnama.paid)
     python -m safarnama.evals --provider groq --only munnar-nested,delhi-1day --no-guide
     python -m safarnama.evals --score runs/groq-2026-12-08.json   # just print the summary of a recorded run
     python -m safarnama.evals --judge runs/groq-2026-12-08.json   # optional: Claude Sonnet 5.5 reads 10 plans
@@ -98,9 +98,10 @@ def _settings(provider: str, data_dir: Path) -> Any:
 
 
 def _llm(settings: Any) -> Any:
-    from appcore.llm.chat import ClaudeLLM, build_llm
+    from appcore.llm.chat import build_llm
+    from safarnama.paid import LeanClaude
 
-    return MeteredClaude(ClaudeLLM(settings)) if settings.llm_provider == "anthropic" else build_llm(settings)
+    return MeteredClaude(LeanClaude(settings)) if settings.llm_provider == "anthropic" else build_llm(settings)
 
 
 def _origin(prompt: str) -> str | None:

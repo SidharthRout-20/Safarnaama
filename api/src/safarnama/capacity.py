@@ -10,7 +10,8 @@ same count) and checked before any model call:
 
 The per-minute limits are sized for Groq's free tier (about 8,000 tokens a minute on the larger models; the model
 router itself reads the real limits from Groq's response headers). When the site runs Safarnaama on a paid
-model (the control room's switch, within its budget) `relaxed()` says so and the paid limits apply; on a paid Groq plan
+model (Claude Haiku within its monthly budget: safarnama.paid, or the portfolio control room's switch) `relaxed()`
+says so and the paid limits apply; on a paid Groq plan
 the owner raises them with SAFARNAAMA_PLANS_PER_MINUTE and SAFARNAAMA_GUIDES_PER_MINUTE. The per-person daily limit
 always holds.
 
