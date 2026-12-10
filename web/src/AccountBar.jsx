@@ -76,7 +76,8 @@ export function AccountBar({ onTrips }) {
       {!open ? (
         <p>
           <button type="button" className="font-medium text-ink-200 underline-offset-4 hover:text-white hover:underline" onClick={() => setOpen(true)}>Sign in</button>{' '}
-          to keep your trips on every device. Optional: everything works without it.
+          to keep your trips on every device, and safe if this browser's data is cleared. Optional: everything works
+          without it, and your trips stay private unless you share a link.
         </p>
       ) : sent ? (
         <p className="rounded-2xl border border-white/[0.07] bg-white/[0.03] px-4 py-3 text-ink-200">

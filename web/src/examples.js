@@ -12,10 +12,10 @@ import { ApiError } from '@appcore/web/http'
 
 /** The examples, in the order they're offered. `slug` names the snapshot file in ./examples. */
 export const EXAMPLE_TRIPS = [
-  { slug: 'rishikesh', place: 'Rishikesh', line: '3 days for 4 friends from Delhi: rafting at Shivpuri, cafés and the Ganga aarti' },
-  { slug: 'jaipur', place: 'Jaipur', line: '2 days for a family of 4 from Mumbai: Amber Fort, Nahargarh and street food' },
-  { slug: 'kerala', place: 'Munnar & Alleppey', line: '5 days for two from Bengaluru: tea hills, then a houseboat' },
-  { slug: 'tokyo', place: 'Tokyo', line: '5 days for two from Kolkata: temples, food halls and day trips' },
+  { slug: 'rishikesh', place: 'Rishikesh', days: 3, line: '3 days for 4 friends from Delhi: rafting at Shivpuri, cafés and the Ganga aarti' },
+  { slug: 'jaipur', place: 'Jaipur', days: 2, line: '2 days for a family of 4 from Mumbai: Amber Fort, Nahargarh and street food' },
+  { slug: 'kerala', place: 'Munnar & Alleppey', days: 5, line: '5 days for two from Bengaluru: tea hills, then a houseboat' },
+  { slug: 'tokyo', place: 'Tokyo', days: 5, line: '5 days for two from Kolkata: temples, food halls and day trips' },
 ]
 
 const files = import.meta.glob('./examples/*.json')

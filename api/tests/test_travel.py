@@ -238,3 +238,16 @@ def test_tidy_drops_drive_stops_the_route_times_and_moves_an_early_check_in():
     # seen live: "Arrive and check in" at 11:00, and an airport's check-in desk, which stays
     assert tidy([{"name": "Arrive and check in", "time": "11:00"}])[0]["name"] == "Arrive and drop bags at your stay"
     assert tidy([{"name": "Airport check-in", "time": "08:00"}])[0]["name"] == "Airport check-in"
+
+
+def test_a_just_added_stop_starts_when_you_can_get_there():
+    def stop(i, time, minutes):
+        return {"id": i, "time": time, "duration_min": minutes, "name": i, "kind": "outdoor"}
+
+    day = [stop("park", "07:50", 180), stop("museum", "10:50", 60), stop("lunch", "14:00", 60)]
+    route = {"legs": [{"to": "museum", "minutes": 40}, {"to": "lunch", "minutes": 20}]}
+    assert travel.to_hhmm(travel.after_travel(day, route, "museum")) == "11:30"  # Eravikulam to town, live QA
+    assert travel.after_travel(day, {"legs": [{"to": "museum", "minutes": 0}]}, "museum") is None  # fine as it is
+    day[2]["time"] = "12:00"  # no room before lunch once you've travelled: left for the heads-up to flag
+    assert travel.after_travel(day, route, "museum") is None
+    assert travel.after_travel(day, route, "park") is None  # the first stop has nothing to travel from

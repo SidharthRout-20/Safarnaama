@@ -446,6 +446,12 @@ class TripEcosystem:
         act["time"] = travel.to_hhmm(start)
         d["activities"] = self._insert(d["activities"], act)  # type: ignore[attr-defined]
         await self._refresh_days(trip, [d])
+        # and with time to get there: the route is known now, so start it when you can arrive (if it still fits)
+        later = travel.after_travel(d["activities"], d.get("route"), act["id"])
+        if later is not None:
+            act["time"] = travel.to_hhmm(later)
+            d["activities"] = sorted(d["activities"], key=lambda a: travel.to_min(a.get("time", "09:00")))
+            await self._refresh_days(trip, [d])
         return self._save_trip(trip, {"days": trip["days"]})
 
     async def alternatives(self, trip: dict[str, Any], activity_id: str) -> dict[str, Any]:

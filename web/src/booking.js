@@ -68,11 +68,13 @@ export function stays(trip) {
  * Booking links for one destination, grouped. `place` = { name, country, checkin, checkout }, `adults` ≥ 1,
  * `from` = where the traveller sets off (optional), `info` = optional known codes { iata, mmt, airport }.
  */
-/** Adults per room: up to four share one, a bigger group is split evenly (6 → [3, 3], 5 → [3, 2]), so a group of
- * friends isn't searching for a single six-person room. */
+/** Adults per room, as the cost estimate and the live hotel search count them (liteapi.rooms_for): rooms for two, an
+ * odd one out sharing the last (3 → [3], 5 → [2, 3], 6 → [2, 2, 2]), so the hotel sites search the rooms we priced. */
 export function roomsFor(adults) {
-  const count = Math.ceil(adults / 4)
-  return Array.from({ length: count }, (_, i) => Math.floor(adults / count) + (i < adults % count ? 1 : 0))
+  const n = Math.max(1, Math.min(Math.round(adults) || 1, 16))
+  const rooms = Array.from({ length: Math.max(1, Math.floor(n / 2)) }, () => 2)
+  rooms[rooms.length - 1] += n - 2 * rooms.length
+  return rooms
 }
 
 export function bookingLinks({ place, adults = 2, from = '', info = {} }) {

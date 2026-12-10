@@ -401,6 +401,28 @@ def next_free(acts: list[dict[str, Any]], start: int, minutes: int, latest: int 
     return start
 
 
+def after_travel(acts: list[dict[str, Any]], route: dict[str, Any] | None, act_id: str) -> int | None:
+    """A later start for a just-added stop when the route says you can't get there in time from the stop before it:
+    the arrival time, if the stop still fits there and leaves time to reach the next one. None when it's fine as it
+    is, or when nothing better fits (the heads-up then says so)."""
+    order = sorted(acts, key=lambda a: to_min(a.get("time", "09:00")))
+    i = next((k for k, a in enumerate(order) if a.get("id") == act_id), None)
+    if not i:
+        return None
+    legs = {leg["to"]: leg.get("peak_minutes") or leg["minutes"] for leg in (route or {}).get("legs", [])}
+    act, prev = order[i], order[i - 1]
+    arrive = to_min(prev.get("time", "09:00")) + int(prev.get("duration_min", 60)) + legs.get(act_id, 0)
+    if to_min(act.get("time", "09:00")) >= arrive:
+        return None
+    start, minutes = math.ceil(arrive / 5) * 5, int(act.get("duration_min", 60))
+    others = [a for a in order if a.get("id") != act_id]
+    nxt = order[i + 1] if i + 1 < len(order) else None
+    on_to_next = start + minutes + (legs.get(nxt["id"], 0) if nxt else 0)
+    if start > 22 * 60 or not fits(others, start, minutes) or (nxt and on_to_next > to_min(nxt.get("time", "09:00"))):
+        return None
+    return start
+
+
 def free_slot(
     acts: list[dict[str, Any]], minutes: int, food: bool = False, within: tuple[str, str] | None = None
 ) -> int | None:

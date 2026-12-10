@@ -135,7 +135,7 @@ export function ExampleLinks({ lead = 'Or open an example trip:', className = 'm
       <div className="mt-1.5 flex flex-wrap gap-2">
         {list.map((e) => (
           <button key={e.slug} type="button" className="chip" title={e.line} onClick={() => navigate(appPath(`/example-${e.slug}`))}>
-            <Compass className="size-3" /> {e.place}
+            <Compass className="size-3" /> {e.place} · {e.days} days
           </button>
         ))}
       </div>
@@ -258,7 +258,7 @@ export function QuickPlan({ start = null }) {
             </li>
           ))}
         </ol>
-        <span className="text-[12px] text-ink-500 tabular-nums">{step + 1}/{STEP_LABELS.length}</span>
+        <span className="text-[12px] text-ink-500 tabular-nums">Step {step + 1} of {STEP_LABELS.length} · {STEP_LABELS[step]}</span>
       </div>
       {step > 0 && (
         <div className="mt-3 flex flex-wrap gap-1.5">
@@ -399,8 +399,8 @@ function Where({ today, seed, onSeed, onPick, personal }) {
           <p className="mt-1 text-[13.5px] text-ink-400">{DESTINATIONS.length} places, the ones in season first. Tap one, or search.</p>
         </div>
         <div className="flex gap-1.5">
-          <button type="button" className="chip" onClick={onSeed}><RefreshCw className="size-3" /> Others</button>
-          <button type="button" className="chip" onClick={surprise}><Dices className="size-3" /> Surprise me</button>
+          <button type="button" className="chip" onClick={onSeed} title="Show other places that are in season"><RefreshCw className="size-3" /> More places</button>
+          <button type="button" className="chip" onClick={surprise} title="Picks a place in season for you and says why; you decide"><Dices className="size-3" /> Surprise me</button>
         </div>
       </div>
       <label className="relative mt-4 block">

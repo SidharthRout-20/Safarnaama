@@ -56,14 +56,15 @@ describe('Safarnaama booking hand-offs', () => {
 })
 
 describe('rooms', () => {
-  it('splits a big group across rooms on every hotel site, keeping couples and families in one', () => {
+  it('searches the same rooms the cost estimate priced: two a room, an odd one out sharing', () => {
+    expect(roomsFor(1)).toEqual([1])
     expect(roomsFor(2)).toEqual([2])
-    expect(roomsFor(4)).toEqual([4])
-    expect(roomsFor(5)).toEqual([3, 2])
-    expect(roomsFor(6)).toEqual([3, 3])
+    expect(roomsFor(3)).toEqual([3])
+    expect(roomsFor(5)).toEqual([2, 3])
+    expect(roomsFor(6)).toEqual([2, 2, 2])
     const groups = bookingLinks({ place: jaipur, adults: 6, info: destinationInfo('Jaipur') })
-    expect(find(groups, 'stay', 'booking').url).toContain('group_adults=6&no_rooms=2&')
-    expect(find(groups, 'stay', 'makemytrip').url).toContain('roomStayQualifier=3e0e3e0e&')
+    expect(find(groups, 'stay', 'booking').url).toContain('group_adults=6&no_rooms=3&')
+    expect(find(groups, 'stay', 'makemytrip').url).toContain('roomStayQualifier=2e0e2e0e2e0e&')
   })
 })
 

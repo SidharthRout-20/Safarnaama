@@ -219,6 +219,7 @@ function CostMeter({ est, tier, cur, trip, making, error, onRetry }) {
       <p className="pc-head text-[13px] tracking-[0.1em]">What it'll likely cost</p>
       <p className="pc-head mt-1 text-[40px] leading-none sm:text-[56px]">{rangeText({ min: lo, max: hi }, cur).replace('≈ ', '≈')}</p>
       <p className="mt-1 text-[14px] font-medium">for {est.people} {est.people === 1 ? 'person' : 'people'}, {trip.days.length} days, {LEVELS.find((l) => l.id === tier)?.label.toLowerCase()} stays{est.rooms > 1 ? ` (${est.rooms} rooms)` : ''}{est.included_getting_there ? ', getting there included' : ''}</p>
+      <p className="mt-1 text-[11.5px] opacity-70">An estimate from typical prices for the season. Prices and availability change: check them before you book.</p>
       <div className="pc-inset relative mt-5 h-4 rounded-full" role="img" aria-label={`Likely ${shortMoney(lo, cur)} to ${shortMoney(hi, cur)}${budget ? ` against a budget of ${shortMoney(budget, cur)}` : ''}`}>
         <motion.span className="pc-bar absolute inset-y-0 rounded-full" initial={false} animate={{ left: `${(lo / top) * 100}%`, width: `${Math.max(2, ((hi - lo) / top) * 100)}%` }} transition={{ type: 'spring', stiffness: 160, damping: 22 }} />
         {budget != null && <span className="pc-mark absolute -top-1.5 -bottom-1.5 w-[3px] rounded" style={{ left: `${(budget / top) * 100}%` }} title="Your budget" />}
