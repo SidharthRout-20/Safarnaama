@@ -251,3 +251,17 @@ def test_a_just_added_stop_starts_when_you_can_get_there():
     day[2]["time"] = "12:00"  # no room before lunch once you've travelled: left for the heads-up to flag
     assert travel.after_travel(day, route, "museum") is None
     assert travel.after_travel(day, route, "park") is None  # the first stop has nothing to travel from
+
+
+def test_an_added_stop_goes_where_you_can_reach_it_not_just_where_it_doesnt_overlap():
+    # The live Munnar day: asked for 07:20 on top of Eravikulam; the 11:30 gap after Lockhart Gap has no time to get
+    # there and on to Kolukkumalai at 12:15, so it goes to the free afternoon.
+    def stop(i, time, minutes, lat=None, lng=None):
+        return {"id": i, "name": i, "time": time, "duration_min": minutes, "kind": "outdoor", "lat": lat, "lng": lng}
+
+    day = [stop("park", "07:20", 180, 10.17, 77.06), stop("gap", "10:30", 60, 10.03, 77.17),
+           stop("estate", "12:15", 120, 10.07, 77.21), stop("view", "18:00", 60, 10.06, 77.07)]  # fmt: skip
+    garden = stop("garden", "07:20", 45, 10.09, 77.06)
+    t = travel.next_free(day, travel.to_min("07:20"), 45, stop=garden)
+    assert travel.to_min("14:15") < t < travel.to_min("18:00")
+    assert travel.to_hhmm(travel.next_free(day, travel.to_min("07:20"), 45)) == "11:30"  # no place: no overlap only

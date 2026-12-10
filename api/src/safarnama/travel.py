@@ -392,9 +392,33 @@ def fits(acts: list[dict[str, Any]], start: int, minutes: int) -> bool:
     return all(start + minutes <= s or start >= e for s, e in _busy(acts))
 
 
-def next_free(acts: list[dict[str, Any]], start: int, minutes: int, latest: int = 22 * 60) -> int:
-    """The asked-for start if it is free, else the first end of a stop after it where the new stop fits (starting by
-    `latest`). The asked-for start when nothing fits, so the heads-up can flag it rather than the stop vanishing."""
+def _reachable(acts: list[dict[str, Any]], stop: dict[str, Any], t: int, minutes: int) -> bool:
+    """Whether the stop can start at t with time to get there from the stop before and on to the stop after."""
+    order = sorted(acts, key=lambda a: to_min(a.get("time", "09:00")))
+    before = [a for a in order if to_min(a.get("time", "09:00")) < t]
+    after = [a for a in order if to_min(a.get("time", "09:00")) >= t]
+    if before:
+        prev = before[-1]
+        if to_min(prev.get("time", "09:00")) + int(prev.get("duration_min", 60)) + _leg_minutes(prev, stop) > t:
+            return False
+    return not after or t + minutes + _leg_minutes(stop, after[0]) <= to_min(after[0].get("time", "09:00"))
+
+
+def next_free(
+    acts: list[dict[str, Any]], start: int, minutes: int, latest: int = 22 * 60, stop: dict[str, Any] | None = None
+) -> int:
+    """The asked-for start if it is free, else the first gap after it where the new stop fits: with `stop` (its place),
+    one you can get to from the stop before and leave in time for the stop after; otherwise (or when no such gap) the
+    first gap with no overlap. The asked-for start when nothing fits, so the heads-up can flag it rather than the stop
+    vanishing."""
+    if stop is not None:
+        arrivals = [
+            math.ceil((to_min(a.get("time", "09:00")) + int(a.get("duration_min", 60)) + _leg_minutes(a, stop)) / 5) * 5
+            for a in acts
+        ]
+        for t in [start, *sorted(t for t in arrivals if t > start)]:
+            if t <= latest and fits(acts, t, minutes) and _reachable(acts, stop, t, minutes):
+                return t
     for t in [start, *sorted(e for _, e in _busy(acts) if e > start)]:
         if t <= latest and fits(acts, t, minutes):
             return t

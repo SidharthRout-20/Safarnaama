@@ -441,7 +441,7 @@ class TripEcosystem:
         act.setdefault("label", stop["name"])
         # never on top of another stop: the asked-for time if free, else the next gap that day
         start = travel.next_free(
-            d["activities"], travel.to_min(act.get("time", "12:00")), int(act.get("duration_min", 60))
+            d["activities"], travel.to_min(act.get("time", "12:00")), int(act.get("duration_min", 60)), stop=act
         )
         act["time"] = travel.to_hhmm(start)
         d["activities"] = self._insert(d["activities"], act)  # type: ignore[attr-defined]
