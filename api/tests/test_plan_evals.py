@@ -79,12 +79,21 @@ def test_summary_rates_intervals_and_cost():
     assert {f["id"] for f in s["failures"]} == {"nested", "invented", "clash", "short"}
 
 
-def test_golden_set_is_the_versioned_30():
+def test_golden_set_is_the_versioned_32():
     g = score.golden()
     ids = [c["id"] for c in g["cases"]]
-    assert g["version"] == 1 and len(ids) == 30 and len(set(ids)) == 30
+    assert g["version"] == 2 and len(ids) == 32 and len(set(ids)) == 32
+    assert {"gokarna-kudle-twice", "gokarna-slow-solo"} <= set(ids)  # Haiku's repeats (eval run of 10 Dec)
     tags = {t for c in g["cases"] for t in c["tags"]}
-    assert {"one-day", "multi-city", "group-6", "too-small-budget", "nested-trap", "no-photo-city"} <= tags
+    assert {
+        "one-day",
+        "multi-city",
+        "group-6",
+        "too-small-budget",
+        "nested-trap",
+        "no-photo-city",
+        "repeat-trap",
+    } <= tags
     assert any(c["id"] == "munnar-nested" for c in g["cases"])
 
 
@@ -100,3 +109,15 @@ def test_an_overlapping_schedule_is_not_feasible_even_if_its_checks_missed_it():
                                                        _act("Mattupetty Dam", 10.1, 77.12, time="11:00")]}])  # fmt: skip
     m = score.plan_metrics(clash)
     assert not m["feasible"] and any("runs into" in p for p in m["problems"])
+
+
+def test_meals_and_moments_are_not_counted_as_places_to_pin():
+    day = {"day": 1, "activities": [
+        _act("Lunch in Fort Kochi", None, None, time="13:00"), _act("Breakfast at Cafe Mocha", None, None, time="08:00"),
+        _act("Sunrise at Kolukkumalai", None, None, time="05:30"), _act("Dinner on the houseboat", None, None, time="20:00"),
+        _act("Tea Museum", time="10:00"), _act("Sunset Point", None, None, time="17:00"),
+    ]}  # fmt: skip
+    m = score.plan_metrics(_case("meals", [day]))
+    assert (m["pinned"], m["mappable"]) == (1, 2)  # the museum and Sunset Point (a place); not the four meals/moments
+    assert m["unverified"] == ["Sunset Point"]
+    assert score.meal_or_moment("Lunch in Fort Kochi") and not score.meal_or_moment("Lunchbox Cafe")

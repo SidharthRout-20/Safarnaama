@@ -20,11 +20,12 @@ from appcore import security
 from appcore.accounts import accounts_from
 from appcore.docstore import DocStore
 from appcore.errors import ErrorsAsJSON
+from appcore.llm import set_call_sink
 from appcore.llm.chat import ChatLLM, build_llm
 from appcore.logs import configure_logging
 from appcore.security import SecurityHeadersMiddleware, limiter
 from appcore.settings import database_hint
-from safarnama import api
+from safarnama import api, owner
 from safarnama.capacity import Capacity
 from safarnama.liteapi import LiteAPI
 from safarnama.paid import haiku_first
@@ -61,6 +62,11 @@ def create_app(
     if settings.environment != "test":
         app.state.trips.capacity = Capacity(store, relaxed=on_claude)  # counted across every server copy
     app.state.accounts = accounts_from(settings.neon_auth_base_url)  # None: sign-in off
+    # Owner metrics (owner.py): every model call and plan, in this deployment's own Postgres schema. Only here, on
+    # the standalone service: the portfolio backend, which also mounts the trips router, keeps its own call log.
+    metrics = owner.Metrics(DocStore(settings.data_dir / "safarnaama_metrics.sqlite3", settings.db_url), store)
+    app.state.metrics = app.state.trips.metrics = metrics
+    set_call_sink(metrics.record_call)
 
     app.add_middleware(ErrorsAsJSON)  # inside CORS: even a crash answers with CORS headers
     app.add_middleware(
@@ -68,7 +74,7 @@ def create_app(
         allow_origins=settings.allowed_origins,
         allow_origin_regex=settings.cors_origin_regex or None,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Content-Type", "Authorization", "X-Trip-Owner", "X-Trip-Share", "X-TZ-Offset"],
+        allow_headers=["Content-Type", "Authorization", "X-Trip-Owner", "X-Trip-Share", "X-TZ-Offset", "X-Owner-Key"],
         expose_headers=["Retry-After"],  # the planner waits this long when the shared AI capacity is busy
         max_age=600,
     )
@@ -76,6 +82,7 @@ def create_app(
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
     app.include_router(api.router)
+    app.include_router(owner.router)
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:

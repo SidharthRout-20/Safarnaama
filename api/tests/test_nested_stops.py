@@ -170,3 +170,60 @@ def test_the_nested_count_uses_the_same_exemptions_as_folding():
     fort = _stop("Red Fort", 28.6562, 77.2410)
     again = _stop("Red Fort", 28.6562, 77.2410)  # the same sight on two days still counts
     assert stops.nested_pairs([{"day": 1, "activities": [fort]}, {"day": 2, "activities": [again]}], "Delhi")
+
+
+# ── Claude Haiku's repeats (eval run of 10 Dec 2026, gokarna-beach and others) ──
+
+
+def test_a_sight_named_again_as_a_meal_is_folded_and_the_meal_slot_freed():
+    """Haiku wrote "Om Beach" at 07:00 and "Om Beach" again as dinner: the beach stays, the meal goes (the meal step
+    then puts a real restaurant there)."""
+    om = _stop("Om Beach", 14.5195, 74.3191)
+    half = _stop("Half Moon Beach", 14.5136, 74.3171)
+    dinner = _stop("Om Beach", 14.5195, 74.3191, kind="food", time="19:00")
+    days = [{"day": 1, "activities": [_stop("Kudle Beach", 14.5280, 74.3150)]},
+            {"day": 2, "activities": [om, half, dinner]}]  # fmt: skip
+    assert stops.nested_pairs(days, "Gokarna") == [("duplicate", "Om Beach", "Om Beach")]
+    assert stops.fold_nested(days, "Gokarna") == [{"kind": "duplicate", "stop": "Om Beach", "into": "Om Beach",
+                                                   "day": "2"}]  # fmt: skip
+    assert days[1]["activities"] == [om, half]
+    assert stops.nested_pairs(days, "Gokarna") == []
+
+
+def test_the_sight_is_kept_even_when_the_meal_came_first():
+    """Leh Main Bazaar as day 1's dinner and as day 7's morning walk: the walk stays."""
+    dinner = _stop("Leh Main Bazaar", 34.1641, 77.5855, kind="food", time="18:30")
+    walk = _stop("Leh Main Bazaar", 34.1641, 77.5855)
+    days = [{"day": 1, "activities": [_stop("Shanti Stupa", 34.1734, 77.5753), dinner]},
+            {"day": 7, "activities": [walk]}]  # fmt: skip
+    assert stops.fold_nested(days, "Leh")[0]["stop"] == "Leh Main Bazaar"
+    assert dinner not in days[0]["activities"] and days[1]["activities"] == [walk]
+
+
+def test_a_real_place_to_eat_by_a_sight_is_not_the_sight():
+    lake = _stop("Kandy Lake", 7.2926, 80.6417)
+    club = _stop("Kandy Lake Club", 7.2920, 80.6440, kind="food", time="19:30")
+    beach = _stop("Anjuna Beach", 15.5736, 73.7407)
+    shacks = _stop("Anjuna Beach Shacks", 15.5740, 73.7410, kind="food", time="13:00")
+    days = [{"day": 1, "activities": [lake, club]}, {"day": 2, "activities": [beach, shacks]}]
+    assert stops.fold_nested(days) == [] and stops.nested_pairs(days) == []
+
+
+def test_a_restaurant_is_never_an_area():
+    """'Kudle Palace Restaurant' has "palace" in its name, but Kudle Beach isn't inside it."""
+    food = _stop("Kudle Palace Restaurant", 14.5259, 74.3157, kind="food", added="meal", time="12:30")
+    beach = _stop("Kudle Beach", 14.5280, 74.3150)
+    days = [{"day": 1, "activities": [food, beach]}]
+    assert not stops.inside(beach, food, "Gokarna")
+    assert stops.fold_nested(days, "Gokarna") == [] and stops.nested_pairs(days, "Gokarna") == []
+
+
+def test_squares_in_two_towns_are_two_visits():
+    """Haiku's Kathmandu trip lost Patan and Bhaktapur Durbar Squares as 'repeats' of Kathmandu Durbar Square."""
+    ktm = _stop("Kathmandu Durbar Square", 27.7044, 85.3070)
+    patan = _stop("Patan Durbar Square", 27.6727, 85.3253)
+    bhaktapur = _stop("Bhaktapur Durbar Square", 27.6722, 85.4280)
+    days = [{"day": 1, "activities": [ktm, patan]}, {"day": 2, "activities": [bhaktapur]}]
+    assert not stops.duplicate(ktm, patan) and not stops.duplicate(ktm, bhaktapur)
+    assert stops.fold_nested(days, "Kathmandu") == []
+    assert stops.duplicate(_stop("Mahabaleshwar Temple"), _stop("Shri Mahabaleshwar Temple"))  # one extra word: same

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Check, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { errorText } from '@appcore/web/http'
 import { Button, Card } from '@appcore/web/ui'
+import { track } from './analytics'
 import { ACCENT } from './QuickPlan'
 
 const KEY = 'safarnama.feedback.'
@@ -26,6 +27,7 @@ export function Feedback({ trip, api }) {
     setError('')
     try {
       await api.feedback({ rating: r, ...(text.trim() ? { comment: text.trim().slice(0, 500) } : {}) })
+      track('feedback_given', { rating: r, comment: Boolean(text.trim()) }) // whether there was a comment, never its text
       try {
         localStorage.setItem(KEY + trip.id, r)
       } catch {

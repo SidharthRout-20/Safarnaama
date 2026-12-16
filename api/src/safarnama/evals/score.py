@@ -8,7 +8,9 @@ Metrics, per plan and aggregated (rates with 95% Wilson intervals, times as p50 
 
 * valid: the plan finished with every requested day, each with at least one stop;
 * repaired: a planner reply had to be salvaged or re-asked (cut-off JSON, missing days, invalid JSON);
-* pin rate: mappable stops (not meals added by the map, not "Breakfast at hotel" moments) with a real map pin;
+* pin rate: mappable stops with a real map pin. Not mappable: meals and moments ("Lunch in Fort Kochi", "Breakfast
+  at Café X", "Sunrise at Tiger Hill": a time of day, where the place is pinned as a stop of its own or is wherever
+  they are), meals added by the map, and "Breakfast at hotel" moments;
 * unverified places: mappable stops found neither on OpenStreetMap nor on Wikidata (possibly invented);
 * nested or repeated: pairs of stops that are one visit (a peak inside a park, the same place twice) still in the plan;
 * feasible: no overlapping, too-late or closed-at-visit stop, no leg over 5 hours, no day over 16 hours;
@@ -21,6 +23,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import statistics
 from pathlib import Path
 from typing import Any
@@ -49,9 +52,22 @@ def wilson(passed: int, n: int, z: float = 1.96) -> list[float]:
     return [round(max(0.0, centre - half), 3), round(min(1.0, centre + half), 3)]
 
 
+# A meal or a moment of the day, not a place to pin: "Lunch in …", "Breakfast at …", "Sunrise at …".
+MEAL_OR_MOMENT = re.compile(
+    r"^\s*(?:early\s+|late\s+)?(?:breakfast|brunch|lunch|dinner|supper|snacks?|coffee|tea|drinks|sunrise|sunset)"
+    r"\s+(?:at|in|on|by|near|over|with|from|overlooking)\b",
+    re.I,
+)
+
+
+def meal_or_moment(name: str) -> bool:
+    return bool(MEAL_OR_MOMENT.match(name or ""))
+
+
 def _mappable(a: dict[str, Any]) -> bool:
+    name = a.get("name", "")
     return (a.get("kind") != "transit" and not a.get("placeless") and not a.get("added")
-            and not stops.placeless(a.get("name", "")))  # fmt: skip
+            and not stops.placeless(name) and not meal_or_moment(name))  # fmt: skip
 
 
 def _day_minutes(day: dict[str, Any]) -> int:

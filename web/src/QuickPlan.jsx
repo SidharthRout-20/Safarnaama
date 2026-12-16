@@ -18,6 +18,7 @@ import { tripApi, trips as tripsApi } from './api'
 import { appPath } from './base'
 import { availableExamples } from './examples'
 import { PhotoCredit, photoFor } from './Visuals'
+import { track } from './analytics'
 import { homeCurrency, shortMoney, symbolOf } from './money'
 import { cardColour, usePersonal } from './skin'
 import { composePrompt, customDestination, datesProblem, DESTINATIONS, FILTERS, filterPool, headcount, INTERESTS, isoDate, MAX_TRIP_DAYS, PARTIES, partyLabel, rangeText, REQUESTS, searchDestinations, suggestDestinations, whenOptions } from './choices'
@@ -44,14 +45,26 @@ export function stayLevelFor(budget, days, people) {
  * and tries again by itself (twice at most; a longer wait is shown as an error with the examples to open instead). */
 const AUTO_RETRIES = 2
 const LONGEST_WAIT_S = 90
-export function usePlanStream() {
+/**
+ * `mode` names the planner for the analytics events ("quick": the 4 taps, "words": described in a sentence): each
+ * plan sends plan_started, then plan_finished or plan_failed (a wait that retries by itself is neither).
+ */
+export function usePlanStream(mode = 'words') {
   const [steps, setSteps] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [wait, setWait] = useState(null) // { until, seconds, message } while waiting for capacity
   const last = useRef(null)
+  const kind = useRef(mode) // read when a plan runs, so `run` stays free of render values
+  useEffect(() => {
+    kind.current = mode
+  }, [mode])
   const run = async (prompt, choices = {}, onDone = null, tries = 0) => {
-    last.current = { prompt, choices, onDone, tries }
+    const started = tries && last.current?.started ? last.current.started : Date.now() // retries keep the first start
+    last.current = { prompt, choices, onDone, tries, started }
+    const mode = kind.current
+    if (!tries) track('plan_started', { mode })
+    const failed = (reason) => track('plan_failed', { mode, reason, retries: tries })
     setBusy(true)
     setError(null)
     setWait(null)
@@ -60,7 +73,10 @@ export function usePlanStream() {
       if (seconds && seconds <= LONGEST_WAIT_S && tries < AUTO_RETRIES) {
         setSteps([])
         setWait({ until: Date.now() + seconds * 1000, seconds, message })
-      } else setError(message)
+      } else {
+        failed(seconds ? 'busy' : 'error')
+        setError(message)
+      }
     }
     try {
       await tripsApi.plan(prompt, choices, (ev) => {
@@ -73,6 +89,7 @@ export function usePlanStream() {
         } else if (ev.event === 'done') {
           // A server that doesn't take a budget while planning yet still keeps it: set it on the new trip.
           const t = ev.trip
+          track('plan_finished', { mode, seconds: Math.round((Date.now() - started) / 1000), retries: tries })
           const keepBudget = choices.budget && t.budget?.total == null ? tripApi(t.id).update({ budget: choices.budget, currency: choices.currency }).catch(() => null) : null
           // Anything to add to the new trip (the packing picks) gets a few seconds; the trip opens either way.
           const extra = onDone ? Promise.race([Promise.resolve(onDone(t)).catch(() => null), new Promise((r) => setTimeout(r, 6000))]) : null
@@ -82,7 +99,10 @@ export function usePlanStream() {
       })
     } catch (e) {
       if (e?.status === 429) busyOr(errorText(e), e.retryAfter)
-      else setError(errorText(e))
+      else {
+        failed('error')
+        setError(errorText(e))
+      }
     } finally {
       setBusy(false)
     }
@@ -172,7 +192,7 @@ export function QuickPlan({ start = null }) {
   })
   const personal = usePersonal()
   const currency = useMemo(() => homeCurrency() ?? 'INR', [])
-  const plan = usePlanStream()
+  const plan = usePlanStream('quick')
   // "Pack while you wait": what the traveller taps during planning goes onto the new trip's packing list.
   const [packed, setPacked] = useState([])
   const packedRef = useRef(packed)

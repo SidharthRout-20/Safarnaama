@@ -52,7 +52,8 @@ safarnaama/
 │   │   ├── stops.py       # stop rules: meals, own-stay places, repeated or nested stops folded into one visit
 │   │   ├── alerts.py      # heads-up alerts for the days ahead and their one-tap fixes
 │   │   ├── capacity.py    # shared AI capacity: a short countdown instead of a failed plan in a crowd
-│   │   ├── evals/         # plan-quality evaluation: 30 golden trips, scorer, recorded runs
+│   │   ├── owner.py       # owner metrics: model calls, plans started vs finished, feedback (GET /api/owner/stats)
+│   │   ├── evals/         # plan-quality evaluation: 32 golden trips, scorer, recorded runs
 │   │   ├── tasks.py       # LLM tasks registered with the shared router
 │   │   ├── settings.py    # SafarnamaSettings (appcore's CoreSettings + Safarnaama's own)
 │   │   └── main.py        # standalone app: create_app()
@@ -97,14 +98,21 @@ Trips are stored in the `tripweaver` store: a Postgres schema of that name when 
 production), otherwise `data/tripweaver.sqlite3`. The schema and tables are created automatically on first start.
 Identity is a per-browser owner token (stored hashed); signing in (Neon Auth) keeps trips across devices.
 
+The standalone deployment also logs, in the `safarnaama_metrics` store, every model call (task, provider, outcome,
+time, tokens; never the prompt) and every plan started, finished or failed, kept 35 days. `GET /api/owner/stats`
+with the header `X-Owner-Key: $SAFARNAAMA_OWNER_KEY` returns, for the last 7 and 30 days: calls, failures and p50/p95
+time per task, plans started against finished, and the latest "How was this plan?" answers. Without the key set the
+endpoint answers 503. The web app reports page views and Core Web Vitals to Vercel Web Analytics and Speed Insights
+(enabled in the Vercel project), plus four events: `plan_started`, `plan_finished`, `plan_failed`, `feedback_given`.
+
 ## Plan quality
 
-`api/src/safarnama/evals/golden.json` holds 30 trip requests (one-day trips, several cities, groups of six, budgets
+`api/src/safarnama/evals/golden.json` holds 32 trip requests (one-day trips, several cities, groups of six, budgets
 that are too small, places outside India, a stop inside a park). The owner runs them against a real model:
 
 ```bash
 python -m safarnama.evals --provider groq --pace-tpm 8000      # free tier: paced to stay under its minute limit
-python -m safarnama.evals --provider anthropic                 # needs ANTHROPIC_API_KEY; about 30 trips' worth of calls
+python -m safarnama.evals --provider anthropic                 # needs ANTHROPIC_API_KEY; about 32 trips' worth of calls
 python -m safarnama.evals --score src/safarnama/evals/runs/<file>.json   # print the scores of a recorded run
 ```
 

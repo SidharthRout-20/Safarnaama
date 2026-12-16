@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "about": "Safarnaama's plan-quality golden set: 30 trip requests a real traveller would type. Indian and international, 1-7 days, single and multi-city, solo to a group of 6, tight to treat budgets, varied interests, pace and start cities. Traps are tagged. Choices are what the quick planner sends explicitly; the rest is read from the prompt.",
+  "version": 2,
+  "about": "Safarnaama's plan-quality golden set: 32 trip requests a real traveller would type. Indian and international, 1-7 days, single and multi-city, solo to a group of 6, tight to treat budgets, varied interests, pace and start cities. Traps are tagged. Choices are what the quick planner sends explicitly; the rest is read from the prompt. Version 2 adds two repeat traps from Claude Haiku's 10 Dec run: a small beach town over several days, where a plan tends to send the traveller back to the same beach or temple, or name a meal after the sight.",
   "cases": [
     {"id": "munnar-nested", "prompt": "3 days in Munnar for a couple, tea gardens, Eravikulam National Park and Anamudi Peak, relaxed pace", "choices": {"party": "couple", "travellers": 2, "budget": 24000, "currency": "INR", "stay_level": "mid"}, "tags": ["india", "nested-trap", "couple", "mid"]},
     {"id": "delhi-1day", "prompt": "1 day in Delhi, first time, history and street food, from Gurugram", "choices": {"party": "solo", "travellers": 1}, "tags": ["india", "one-day", "solo", "no-photo-city"]},
@@ -31,6 +31,8 @@
     {"id": "kathmandu-treks", "prompt": "4 days in Kathmandu and Nagarkot, Durbar squares, Swayambhunath, sunrise over the Himalaya, couple", "choices": {"party": "couple", "travellers": 2, "budget": 45000, "currency": "INR", "stay_level": "mid"}, "tags": ["international", "multi-city", "couple", "nested-trap"]},
     {"id": "singapore-group6", "prompt": "3 days in Singapore for a group of 6 friends, Marina Bay, Sentosa, hawker centres, nightlife", "choices": {"party": "group", "travellers": 6, "budget": 300000, "currency": "INR", "stay_level": "mid"}, "tags": ["international", "group-6"]},
     {"id": "paris-treat", "prompt": "4 days in Paris for our honeymoon, museums, Seine cruise, Montmartre, fine dining, money no object", "choices": {"party": "couple", "travellers": 2, "budget": 6000, "currency": "EUR", "stay_level": "premium"}, "tags": ["international", "couple", "premium", "eur"]},
-    {"id": "istanbul-fast", "prompt": "2 days in Istanbul, packed schedule, Hagia Sophia, Blue Mosque, Grand Bazaar, Bosphorus ferry", "choices": {"party": "friends", "travellers": 3, "budget": 1200, "currency": "USD", "stay_level": "budget"}, "tags": ["international", "friends", "usd", "packed"]}
+    {"id": "istanbul-fast", "prompt": "2 days in Istanbul, packed schedule, Hagia Sophia, Blue Mosque, Grand Bazaar, Bosphorus ferry", "choices": {"party": "friends", "travellers": 3, "budget": 1200, "currency": "USD", "stay_level": "budget"}, "tags": ["international", "friends", "usd", "packed"]},
+    {"id": "gokarna-kudle-twice", "prompt": "2 days in Gokarna for a couple, slow days on Kudle Beach, sunrise and sunset on the sand, the Mahabaleshwar temple, seafood dinners", "choices": {"party": "couple", "travellers": 2, "budget": 14000, "currency": "INR", "stay_level": "mid"}, "tags": ["india", "couple", "repeat-trap"]},
+    {"id": "gokarna-slow-solo", "prompt": "4 days in Gokarna on my own, just beaches and the temple town, no long treks, cheap", "choices": {"party": "solo", "travellers": 1, "budget": 9000, "currency": "INR", "stay_level": "budget"}, "tags": ["india", "solo", "budget", "repeat-trap"]}
   ]
 }
