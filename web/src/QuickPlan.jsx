@@ -456,7 +456,7 @@ function Where({ today, seed, onSeed, onPick, personal }) {
                 <img src={photoFor(d.name).src} alt="" loading={i < 3 ? 'eager' : 'lazy'} decoding="async" className="absolute inset-0 size-full object-cover transition duration-700 ease-out group-hover:scale-[1.06]" />
               )}
               <span aria-hidden className="absolute inset-0 bg-[linear-gradient(to_top,rgb(0_0_0/0.78),rgb(0_0_0/0.25)_55%,transparent)]" />
-              {photoFor(d.name) && <span className="absolute top-2.5 left-2.5 rounded-full bg-black/35 px-2 py-0.5 text-[10.5px] font-medium text-[#fff]/90 backdrop-blur">{photoFor(d.name).landmark}</span>}
+              {photoFor(d.name) && <span className="absolute top-2.5 left-2.5 line-clamp-2 max-w-[calc(100%-3rem)] rounded-[10px] bg-black/35 px-2 py-0.5 text-[10.5px] leading-snug font-medium text-[#fff]/90 backdrop-blur">{photoFor(d.name).landmark.split(',')[0]}</span>}
               <span className="relative text-[11px] font-medium text-on-accent/80">{d.country}</span>
               <span className="relative text-[19px] leading-tight font-semibold tracking-tight">{d.name}</span>
               <span className="relative mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-on-accent/85">{d.hook}</span>

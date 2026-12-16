@@ -75,18 +75,21 @@ export function PhotoCredit({ photo, className = '' }) {
   const [open, setOpen] = useState(false)
   if (!photo) return null
   return (
-    <span className={`absolute z-10 ${className}`}>
+    // -m-2: a 40 px target for a thumb around the same small 24 px circle, in the same place.
+    <span className={`absolute z-10 -m-2 ${className}`}>
       <button
         type="button"
         aria-label={`Photo credit: ${photo.landmark}`}
         aria-expanded={open}
         onClick={(e) => (e.stopPropagation(), e.preventDefault(), setOpen((o) => !o))}
-        className="grid size-6 place-items-center rounded-full bg-black/35 text-[#fff]/85 backdrop-blur transition hover:bg-black/55 hover:text-[#fff]"
+        className="group grid size-10 place-items-center rounded-full"
       >
-        <Info className="size-3.5" />
+        <span className="grid size-6 place-items-center rounded-full bg-black/35 text-[#fff]/85 backdrop-blur transition group-hover:bg-black/55 group-hover:text-[#fff]">
+          <Info className="size-3.5" />
+        </span>
       </button>
       {open && (
-        <span className="absolute right-0 bottom-8 w-56 rounded-lg bg-black/80 p-2.5 text-left text-[11px] leading-snug text-[#fff]/90 shadow-xl backdrop-blur">
+        <span className="absolute right-2 bottom-10 w-56 rounded-lg bg-black/80 p-2.5 text-left text-[11px] leading-snug text-[#fff]/90 shadow-xl backdrop-blur">
           {photo.landmark}. Photo: {photo.author}, {photo.license}, via{' '}
           <a href={photo.source} target="_blank" rel="noopener noreferrer" className="underline" onClick={(e) => e.stopPropagation()}>
             Wikimedia Commons

@@ -134,11 +134,11 @@ function MyTrips() {
       )}
       <div ref={plannerRef} className="mx-auto max-w-3xl scroll-mt-20 space-y-4">
         {mode === 'quick' ? <QuickPlan key={picked?.n ?? 0} start={picked?.name} /> : mode === 'ai' ? <Planner /> : <ManualTrip />}
-        <p className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12.5px] text-ink-500">
+        <div className="flex flex-wrap items-center justify-center gap-x-4 text-[12.5px] text-ink-500">
           {mode !== 'quick' && <button type="button" className="inline-flex items-center gap-1 hover:text-white" onClick={() => setMode('quick')}><Zap className="size-3.5" /> Quick plan (4 taps)</button>}
           {mode !== 'ai' && <button type="button" className="inline-flex items-center gap-1 hover:text-white" onClick={() => setMode('ai')} title="Type the trip in a sentence (places, nights, who, budget) and the AI plans it"><Wand2 className="size-3.5" /> Describe it in your words</button>}
           {mode !== 'manual' && <button type="button" className="inline-flex items-center gap-1 hover:text-white" onClick={() => setMode('manual')} title="Pick the places and days yourself, no AI plan; add stops as you go"><PencilLine className="size-3.5" /> Build it myself</button>}
-        </p>
+        </div>
         <ExampleLinks lead="Just looking? Open a trip it already planned:" className="text-center [&>div]:justify-center" />
         <ErrorNote message={error} />
       </div>

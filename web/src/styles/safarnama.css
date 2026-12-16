@@ -281,3 +281,15 @@
 @media (prefers-reduced-motion: reduce) {
   .sn-cloud, .sn-pulse, .sn-printing, .sn-dots::after { animation: none; }
 }
+
+/* Touch screens: every button, tab, disclosure and button-like link in Safarnaama is at least 40 x 40 px (mobile QA,
+   16 Dec 2026: chips were 27-33 px, steppers and Back 32, the photo credit 24, booking buttons 35). Unlayered like
+   core.css's 24 px rule and more specific, so it wins over size utilities. Exempt, as WCAG's target-size rule exempts
+   them: a link or button inside a sentence (min-height doesn't apply to inline links anyway), and the map's own zoom
+   controls, which Leaflet sizes for touch itself. */
+@media (pointer: coarse) {
+  [data-product='safarnama'] :is(button, summary, [role='tab'], a[href]):not(p *, .leaflet-container *) {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
