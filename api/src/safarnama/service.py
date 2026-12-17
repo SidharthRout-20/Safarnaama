@@ -43,7 +43,7 @@ from safarnama.liteapi import LiteAPI
 from safarnama.logic import destination_of
 
 logger = logging.getLogger(__name__)
-UA = {"User-Agent": "TripWeaver-portfolio/1.0"}
+UA = {"User-Agent": "Safarnaama-portfolio/1.0"}
 # Wikimedia refuses generic clients (403): its policy wants a name and a way to reach the site's owner.
 WIKI_UA = {"User-Agent": "Safarnaama/1.0 (https://safarnaama-jet.vercel.app; travel planner place lookup) httpx"}
 RAINY = 60  # % precipitation probability that counts as a wet day
