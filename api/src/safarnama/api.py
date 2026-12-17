@@ -1,4 +1,4 @@
-"""TripWeaver HTTP API (/api/trips).
+"""Safarnaama HTTP API (/api/trips).
 
 Identity: `POST /api/trips/owner` issues an unguessable owner token that the browser keeps and sends as
 `X-Trip-Owner`; the server stores only `sha256(token)`. When sign-in is on (NEON_AUTH_BASE_URL), a signed-in traveller
@@ -48,7 +48,7 @@ async def _tag_trip(request: Request) -> None:
         CALL_TAGS.set({"trip": str(trip_id)[:40]})
 
 
-router = APIRouter(prefix="/api/trips", tags=["tripweaver"], dependencies=[Depends(_tag_trip)])
+router = APIRouter(prefix="/api/trips", tags=["safarnaama"], dependencies=[Depends(_tag_trip)])
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{24,128}$")
 HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
 CUR = r"^[A-Za-z]{3}$"
@@ -103,7 +103,7 @@ Caller = Annotated[Who, Depends(who)]
 
 def need_owner_token(w: Who) -> str:
     if not w.owner:
-        raise HTTPException(401, "Missing or invalid TripWeaver owner token (X-Trip-Owner).")
+        raise HTTPException(401, "Missing or invalid Safarnaama owner token (X-Trip-Owner).")
     return w.owner
 
 
@@ -908,7 +908,7 @@ async def add_booking(trip_id: str, body: BookingIn, svc: Trips, w: Caller) -> d
     data = body.model_dump(exclude={"add_expense"})
     if data.get("activity_id"):
         svc._find(trip, data["activity_id"])  # must be a real stop on this trip
-    data["recorded_by"] = "you"  # TripWeaver never makes bookings; this is the traveller's own record
+    data["recorded_by"] = "you"  # Safarnaama never makes bookings; this is the traveller's own record
     booking = svc.add_child(trip, "bookings", data)
     if body.add_expense and body.cost:
         currency = body.currency or (trip.get("budget") or {}).get("currency") or "EUR"

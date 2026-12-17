@@ -1,4 +1,4 @@
-"""TripWeaver travel ecosystem: pure rules + end-to-end API journeys (fake providers, scripted model, no network)."""
+"""Safarnaama travel ecosystem: pure rules + end-to-end API journeys (fake providers, scripted model, no network)."""
 
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ class Tools(FakeTools):
 
 
 class LLM:
-    """Scripted model for the TripWeaver prompts (recognised by their system prompt)."""
+    """Scripted model for Safarnaama's prompts (recognised by their system prompt)."""
 
     def __init__(self, trip_req=TRIP_REQ, plan=PLAN):
         self.trip_req, self.plan, self.prompts = trip_req, plan, []

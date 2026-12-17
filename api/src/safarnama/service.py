@@ -1,4 +1,4 @@
-"""TripWeaver: an agent that plans trips with real tools and re-plans when things change.
+"""Safarnaama: an agent that plans trips with real tools and re-plans when things change.
 
 Tools (all free, no API keys):
   * geocoding: Open-Meteo geocoding (cities) and Photon / OpenStreetMap (places, biased to the destination)

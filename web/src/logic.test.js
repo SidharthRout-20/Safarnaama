@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { setBase } from './base'
 import { dayPart, endTime, groupByPart, groupTrips, hostOf, money, nextUp, pct, placeToSaved, placeToStop, safeLink, shareUrl, stopsCentre } from './logic'
 
-describe('TripWeaver itinerary helpers', () => {
+describe('Safarnaama itinerary helpers', () => {
   it('groups stops into morning, afternoon and evening, keeping indexes', () => {
     const acts = [{ time: '09:00' }, { time: '12:30' }, { time: '19:15' }, { time: '11:59' }]
     expect(dayPart('11:59')).toBe('morning')
@@ -22,7 +22,7 @@ describe('TripWeaver itinerary helpers', () => {
   })
 })
 
-describe('TripWeaver discovery hand-offs', () => {
+describe('Safarnaama discovery hand-offs', () => {
   const place = { name: 'Tasca', group: 'food', category: 'restaurant', cuisine: 'portuguese', lat: 1, lng: 2, distance_m: 120, website: 'https://t.example', osm_id: 'node/1', reservation: 'yes' }
 
   it('turns a discovered place into a stop that keeps provider fields', () => {
@@ -40,7 +40,7 @@ describe('TripWeaver discovery hand-offs', () => {
   })
 })
 
-describe('TripWeaver trips and money', () => {
+describe('Safarnaama trips and money', () => {
   it('groups trips by phase in a useful order', () => {
     const g = groupTrips([
       { id: 1, phase: 'past', end: '2029-01-02' },
@@ -67,9 +67,9 @@ describe('TripWeaver trips and money', () => {
 describe('session errors', () => {
   it('explains an outdated backend instead of a bare status code', async () => {
     const { sessionError } = await import('@appcore/web/http')
-    expect(sessionError('TripWeaver', 405, 'https://api.example.app')).toMatch(/api\.example\.app.*doesn't have TripWeaver yet.*older deployment/)
-    expect(sessionError('EFI', 404, 'https://api.example.app')).toMatch(/doesn't have EFI yet/)
-    expect(sessionError('EFI', 500, 'https://api.example.app')).toBe("EFI: couldn't start a session (500).")
+    expect(sessionError('Safarnaama', 405, 'https://api.example.app')).toMatch(/api\.example\.app.*doesn't have Safarnaama yet.*older deployment/)
+    expect(sessionError('Safarnaama', 404, 'https://api.example.app')).toMatch(/doesn't have Safarnaama yet/)
+    expect(sessionError('Safarnaama', 500, 'https://api.example.app')).toBe("Safarnaama: couldn't start a session (500).")
   })
 })
 

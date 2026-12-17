@@ -1,4 +1,4 @@
-/** Shared TripWeaver pieces: provider hand-off confirmation, evidence-backed labels, discovery place cards. */
+/** Shared Safarnaama pieces: provider hand-off confirmation, evidence-backed labels, discovery place cards. */
 import { Bookmark, BookmarkCheck, ExternalLink, Leaf, MapPin, Phone, Plus, ShieldCheck, X } from 'lucide-react'
 import { useState } from 'react'
 import { Button, inputClass, Pill } from '@appcore/web/ui'
@@ -6,7 +6,7 @@ import { noteAway } from './away'
 import { hostOf, LABEL_TONE, safeLink } from './logic'
 
 /**
- * Every external action (order, book, reserve, call) is a hand-off to the provider's own site. TripWeaver never
+ * Every external action (order, book, reserve, call) is a hand-off to the provider's own site. Safarnaama never
  * places an order or booking itself, and says so before the traveller leaves.
  */
 export function Handoff({ link, place, onClose, onSave }) {

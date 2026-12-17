@@ -2,7 +2,7 @@
   "name": "@safarnama/web",
   "private": true,
   "version": "1.0.0",
-  "description": "Safarnama: plan, book and keep every journey in one place (React web app).",
+  "description": "Safarnaama: plan, book and keep every journey in one place (React web app).",
   "type": "module",
   "engines": {
     "node": ">=22.12.0"

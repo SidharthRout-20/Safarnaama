@@ -58,7 +58,7 @@ def test_trip_plan_replan_vote_weather(app_client):
 
 
 def test_trip_records_destination_days_places_and_forecast_time(app_client):
-    """What TripWeaver stores today: destination, dated day-wise itinerary, located places, forecast fetch time."""
+    """What Safarnaama stores today: destination, dated day-wise itinerary, located places, forecast fetch time."""
     c = app_client
     c.headers["X-Trip-Owner"] = c.post("/api/trips/owner").json()["token"]
     events = parse_sse(c.post("/api/trips/plan", json={"prompt": "2 days in Lisbon from May 1 2030, love food"}).text)

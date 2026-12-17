@@ -1,4 +1,4 @@
-/** Bookings & reservations: the traveller's own records, tied to days and stops. TripWeaver never books anything. */
+/** Bookings & reservations: the traveller's own records, tied to days and stops. Safarnaama never books anything. */
 import { BedDouble, Bus, Car, CalendarCheck, ExternalLink, Plane, Plus, Ticket, Trash2, TrainFront, UtensilsCrossed } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { errorText } from '@appcore/web/http'
