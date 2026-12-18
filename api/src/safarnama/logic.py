@@ -1,4 +1,4 @@
-"""TripWeaver ecosystem logic: pure, deterministic functions (no I/O, no LLM), each unit-tested.
+"""Safarnaama ecosystem logic: pure, deterministic functions (no I/O, no LLM), each unit-tested.
 
 * discovery: OpenStreetMap selectors per category, feature → place mapping, provider hand-off links
 * itinerary: evidence-backed stop labels, schedule validation, day parts, trip phase
@@ -160,7 +160,7 @@ def _https(url: str | None) -> str | None:
 
 
 def handoff_links(place: dict[str, Any]) -> list[dict[str, str]]:
-    """External hand-offs that come from the provider data itself (never guessed URLs). TripWeaver doesn't place
+    """External hand-offs that come from the provider data itself (never guessed URLs). Safarnaama doesn't place
     orders or bookings: these open the venue's own site, menu, booking page, phone or map."""
     links: list[dict[str, str]] = []
     for kind, key, label in (("booking", "reservation_url", "Book on the venue's site"),

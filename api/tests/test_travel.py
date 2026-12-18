@@ -1,4 +1,4 @@
-"""TripWeaver travel rules: routes, rush hour, re-timing, wellbeing insights, opening hours, meal slots."""
+"""Safarnaama travel rules: routes, rush hour, re-timing, wellbeing insights, opening hours, meal slots."""
 
 from __future__ import annotations
 

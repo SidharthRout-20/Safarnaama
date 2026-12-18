@@ -1,12 +1,12 @@
-"""TripWeaver's travel ecosystem around the itinerary (mixed into `TripService`).
+"""Safarnaama's travel ecosystem around the itinerary (mixed into `TripService`).
 
-Records live in the TripWeaver document store (SQLite locally, the shared Neon Postgres schema in production):
+Records live in Safarnaama's document store (SQLite locally, the shared Neon Postgres schema in production):
 the trip document holds destinations, days, budget, checklists and companion history; saved places, bookings,
 expenses and travel documents are child documents with `parent = trip id`, so deleting a trip removes them too.
 No new tables or migrations. Ownership is enforced by the API layer (`trip_api.py`) before any method here runs.
 
 Provider data is labelled with its source and fetch time; model output is labelled AI-generated; nothing is ever
-ordered, booked or paid by TripWeaver: external actions are hand-off links to the provider's own site.
+ordered, booked or paid by Safarnaama: external actions are hand-off links to the provider's own site.
 """
 
 from __future__ import annotations

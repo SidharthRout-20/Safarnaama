@@ -1,7 +1,7 @@
-"""TripWeaver travel logic: routes and timing, traffic and wellbeing insights, nearby places and meal slots.
+"""Safarnaama travel logic: routes and timing, traffic and wellbeing insights, nearby places and meal slots.
 
 Pure functions (no I/O), so every rule is unit-tested directly. Data comes from free services fetched by
-`tripweaver.Tools`: OSRM (routing), Overpass / OpenStreetMap (nearby places), Open-Meteo (weather, UV,
+`service.Tools`: OSRM (routing), Overpass / OpenStreetMap (nearby places), Open-Meteo (weather, UV,
 air quality). Traffic advice is based on typical rush hours, not live traffic (which needs a paid API).
 """
 
