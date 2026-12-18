@@ -313,8 +313,8 @@ function DayCarousel({ trip, guide, cur, people }) {
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <button type="button" aria-label="Previous day" onClick={() => go(at - 1)} disabled={at === 0} className="pc-round grid size-9 place-items-center rounded-full disabled:opacity-40"><ChevronLeft className="size-4" /></button>
-        <button type="button" aria-label="Next day" onClick={() => go(at + 1)} disabled={at >= trip.days.length - 1} className="pc-round grid size-9 place-items-center rounded-full disabled:opacity-40"><ChevronRight className="size-4" /></button>
+        <button type="button" aria-label="Previous day" onClick={() => go(at - 1)} disabled={at === 0} className="tap pc-round grid size-9 place-items-center rounded-full disabled:opacity-40"><ChevronLeft className="size-4" /></button>
+        <button type="button" aria-label="Next day" onClick={() => go(at + 1)} disabled={at >= trip.days.length - 1} className="tap pc-round grid size-9 place-items-center rounded-full disabled:opacity-40"><ChevronRight className="size-4" /></button>
         <p className="text-[12.5px] text-ink-400">Day {Math.min(at + 1, trip.days.length)} of {trip.days.length} · swipe, or tap a stop for more</p>
         <button type="button" className="chip ml-auto" aria-pressed={map} onClick={() => setMap((m) => !m)}><MapPin className="size-3.5" /> {map ? 'Hide map' : 'Show on map'}</button>
       </div>

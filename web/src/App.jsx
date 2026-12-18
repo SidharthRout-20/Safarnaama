@@ -53,7 +53,7 @@ const EXAMPLES = [
 const CACHE = 'tripweaver-last'
 const PART_LABEL = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening' }
 const PARTY_LABEL = { solo: 'Solo', couple: 'Couple', family: 'Family', friends: 'Friends', group: 'Group' }
-const HERO_BTN = 'inline-flex items-center gap-1.5 rounded-full bg-[#fff]/15 px-3 py-1.5 text-[12.5px] font-medium text-[#fff] backdrop-blur-md transition hover:bg-[#fff]/25'
+const HERO_BTN = 'tap inline-flex items-center gap-1.5 rounded-full bg-[#fff]/15 px-3 py-1.5 text-[12.5px] font-medium text-[#fff] backdrop-blur-md transition hover:bg-[#fff]/25'
 const HERO_PILL = 'pc-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[12.5px] font-semibold'
 // In the personal space "Things to do" leads with sights, experiences and nature; the rest follow.
 const TODO_ORDER = ['sights', 'experiences', 'nature', 'food', 'shopping', 'family', 'indoor', 'nightlife', 'transport', 'services']
@@ -445,7 +445,7 @@ function TravellersChip({ trip, owner, api, keep, setNote, personal }) {
   const count = Number(trip.party?.travellers) || null
   const label = `${PARTY_LABEL[trip.party?.type] ?? 'Travellers'}${count ? ` · ${count}` : ''}`
   if (!owner) return trip.party?.type || count ? <HeroChip><Users className="size-3" /> {label}</HeroChip> : null
-  const chip = personal ? 'pc-chip hover:ring-1 hover:ring-current' : 'inline-flex items-center gap-1 rounded-full bg-[#fff]/15 px-2.5 py-1 text-[11.5px] font-medium text-[#fff] backdrop-blur-md hover:bg-[#fff]/25'
+  const chip = personal ? 'tap pc-chip hover:ring-1 hover:ring-current' : 'tap inline-flex items-center gap-1 rounded-full bg-[#fff]/15 px-2.5 py-1 text-[11.5px] font-medium text-[#fff] backdrop-blur-md hover:bg-[#fff]/25'
   if (!editing)
     return (
       <button type="button" className={chip} aria-label={`${label}. Change how many are travelling`} onClick={() => (setN(count ?? 2), setEditing(true))}>
@@ -467,8 +467,8 @@ function TravellersChip({ trip, owner, api, keep, setNote, personal }) {
   return (
     <span className={`${personal ? 'pc-chip' : 'inline-flex items-center gap-2 rounded-2xl bg-ink-950/80 px-3 py-1.5 text-[#fff] backdrop-blur-md'} flex-wrap`}>
       <Stepper label="Travellers" value={n} min={1} max={50} onChange={setN} />
-      <button type="button" disabled={busy || n === count} onClick={() => void save()} className="rounded-full bg-[#151515] px-3 py-1 text-[12px] font-semibold text-[#fff] ring-1 ring-[#fff]/70 disabled:cursor-not-allowed disabled:bg-[#151515]/70">{busy ? 'Saving…' : n === count ? 'Saved' : 'Save'}</button>
-      <button type="button" onClick={() => setEditing(false)} className="text-[12px] opacity-80 hover:opacity-100">Cancel</button>
+      <button type="button" disabled={busy || n === count} onClick={() => void save()} className="tap rounded-full bg-[#151515] px-3 py-1 text-[12px] font-semibold text-[#fff] ring-1 ring-[#fff]/70 disabled:cursor-not-allowed disabled:bg-[#151515]/70">{busy ? 'Saving…' : n === count ? 'Saved' : 'Save'}</button>
+      <button type="button" onClick={() => setEditing(false)} className="tap text-[12px] opacity-80 hover:opacity-100">Cancel</button>
     </span>
   )
 }
@@ -495,7 +495,7 @@ function TripScreen({ trip, api, personal, offline, error, setError, note, setNo
 
   return (
     <div className="space-y-4 pb-20">
-      <button type="button" className="text-[12.5px] text-ink-400 hover:text-white" onClick={() => navigate(appPath())}>← My trips</button>
+      <button type="button" className="tap text-[12.5px] text-ink-400 hover:text-white" onClick={() => navigate(appPath())}>← My trips</button>
       <TripHero
         trip={trip}
         chips={<>
@@ -503,7 +503,7 @@ function TripScreen({ trip, api, personal, offline, error, setError, note, setNo
           <HeroChip>{trip.days.length} day{trip.days.length === 1 ? '' : 's'}</HeroChip>
           <TravellersChip trip={trip} owner={owner && !offline} api={api} keep={keep} setNote={setNote} personal={personal} />
           {left != null && (
-            <button type="button" onClick={() => openSection('g-money')} className={personal ? 'pc-chip hover:ring-1 hover:ring-current' : 'inline-flex items-center gap-1 rounded-full bg-[#fff]/15 px-2.5 py-1 text-[11.5px] font-medium text-[#fff] backdrop-blur-md hover:bg-[#fff]/25'}>
+            <button type="button" onClick={() => openSection('g-money')} className={personal ? 'tap pc-chip hover:ring-1 hover:ring-current' : 'tap inline-flex items-center gap-1 rounded-full bg-[#fff]/15 px-2.5 py-1 text-[11.5px] font-medium text-[#fff] backdrop-blur-md hover:bg-[#fff]/25'}>
               <WalletIcon className="size-3" /> {left < 0 ? `${shortMoney(-left, money.sum.currency)} over budget` : `${shortMoney(left, money.sum.currency)} to spend`}
             </button>
           )}
@@ -534,7 +534,7 @@ function TripScreen({ trip, api, personal, offline, error, setError, note, setNo
       <ErrorNote message={error} />
       {example && (
         <p className="rounded-2xl border border-white/[0.07] bg-white/[0.03] px-4 py-3 text-[13px] text-ink-300">
-          This is a real plan Safarnaama made for “{trip.example?.prompt}”, saved so you can look around without waiting. Costs are typical prices, not quotes. <button type="button" className="font-semibold text-white underline-offset-2 hover:underline" onClick={() => void copy()}>Plan your own →</button>
+          This is a real plan Safarnaama made for “{trip.example?.prompt}”, saved so you can look around without waiting. Costs are typical prices, not quotes. <button type="button" className="tap font-semibold text-white underline-offset-2 hover:underline" onClick={() => void copy()}>Plan your own →</button>
         </p>
       )}
       {!example && trip.phase !== 'past' && <OutsideDates trip={trip} api={api} owner={owner && !offline} keep={keep} setNote={setNote} />}

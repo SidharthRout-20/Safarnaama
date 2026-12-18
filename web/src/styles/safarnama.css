@@ -308,4 +308,6 @@
   }
   [data-product='safarnama'] .theme-seg [role='radio']:first-of-type::before { left: -8px; }
   [data-product='safarnama'] .theme-seg [role='radio']:last-of-type::before { right: -8px; }
+  /* The guide's section tabs sit in a sideways-scrolling bar that would clip that area, so they grow instead. */
+  [data-product='safarnama'] .ui-tab { display: inline-flex; align-items: center; min-height: 40px; }
 }
