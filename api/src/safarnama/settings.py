@@ -8,7 +8,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import SettingsConfigDict
 
 from appcore.settings import CoreSettings
@@ -32,6 +32,8 @@ class SafarnamaSettings(CoreSettings):
     claude_budget_usd: float = Field(
         0.0, ge=0, le=100, validation_alias=AliasChoices("SAFARNAAMA_CLAUDE_BUDGET_USD", "claude_budget_usd")
     )
+    # The key for GET /api/owner/stats (header X-Owner-Key): model calls, plans and feedback. Unset = stats off.
+    owner_key: SecretStr | None = Field(None, validation_alias=AliasChoices("SAFARNAAMA_OWNER_KEY", "owner_key"))
 
 
 @lru_cache

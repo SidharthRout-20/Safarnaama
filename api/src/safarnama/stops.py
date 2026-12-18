@@ -134,6 +134,41 @@ def related(found: str | None, *names: str | None, town: str = "") -> bool:
     return any(w in got for n in names for w in _words(n or "") if w not in skip and len(w) >= 3)
 
 
+# Words in front of a place's own name that the map often files it without: honorifics, "Gurudwara", "The".
+_PREFIX_WORDS = {"the", "sri", "shri", "shree", "sree", "holy", "arulmigu", "gurudwara", "gurdwara", "historic",
+                 "famous", "ancient", "old", "new"}  # fmt: skip
+
+
+def without_prefix(name: str, town: str = "") -> str:
+    """The name without its leading prefix words (and the town's name in front), keeping at least two words:
+    "Gurudwara Sis Ganj Sahib" → "Sis Ganj Sahib", "Gokarna Shri Mahabaleshwar Temple" (in Gokarna) → "Mahabaleshwar
+    Temple", but "Varkala Beach" stays as it is (one word left would name no place)."""
+    words = bare_name(name).split()
+    drop = _PREFIX_WORDS | set(_words(town))
+    i = 0
+    while len(words) - i > 2 and _words(words[i]) and all(w in drop for w in _words(words[i])):
+        i += 1
+    return " ".join(words[i:])
+
+
+def names_place(found: str | None, name: str, town: str = "") -> bool:
+    """Whether a map answer is the place the stop names, word for word: "City Palace" for "City Palace, Jaipur",
+    "Om Beach" for "Om Beach". `related` can't tell these (every word is a kind of place or the town's name), so the
+    fallback lookups (TripService._fallback_pin) accept a hit by this instead. Both ways round: the stop's own words
+    (beyond the town's) are all in the answer, and the answer adds no name of its own ("Papanasam Beach" is not
+    "Varkala Beach"; "Jaipur Palace Hotel" is not "City Palace")."""
+    got = set(_words(found or "")) - _KIND_WORDS
+    want = [w for w in _words(bare_name(name)) if w not in _KIND_WORDS]
+    if not got or not want:
+        return False
+    town_words = set(_words(town))
+    own = [w for w in want if w not in town_words] or want
+    short = [w for w in _words(without_prefix(name, town)) if w not in _KIND_WORDS]
+    if not (all(w in got for w in own) or (short and all(w in got for w in short))):
+        return False
+    return not (got - set(want) - town_words - _PREFIX_WORDS - _PLACE_TYPES)
+
+
 def place_queries(name: str, place_query: str | None, city: str) -> list[str]:
     """Map-search phrases for a stop, most specific first, without duplicates."""
     name = _plain(name)
@@ -203,8 +238,8 @@ def inside(inner: dict[str, Any], area: dict[str, Any], town: str = "", *, same_
     """Whether `inner` is seen while visiting `area`: the area is a park, fort, palace…, and the inner stop names it
     ("Anamudi Peak, Eravikulam National Park"), or is a natural feature (a peak, falls, a viewpoint) inside the map's
     outline of it (same day) or, with no outline, right by it (same day). Never two areas side by side, never a stop
-    with itself."""
-    if inner is area or not _AREA.search(core_name(area.get("name", ""))):
+    with itself, and never inside a meal stop ("Kudle Palace Restaurant" is somewhere to eat, not a palace)."""
+    if inner is area or area.get("kind") == "food" or not _AREA.search(core_name(area.get("name", ""))):
         return False
     if _AREA.search(core_name(inner.get("name", ""))) and not same_place(area.get("name", ""), inner.get("name", "")):
         if not _in_box(inner, area.get("bbox")):
@@ -222,37 +257,71 @@ def inside(inner: dict[str, Any], area: dict[str, Any], town: str = "", *, same_
     return _pinned(inner) and _pinned(area) and not area.get("bbox") and _km(inner, area) <= _INSIDE_KM
 
 
+def _each_its_own(a: str, b: str) -> bool:
+    """Each name has a word of its own that says which place it is: "Patan Durbar Square" and "Kathmandu Durbar Square"
+    are two squares in two towns, though most of their words match. One name with an extra word ("Shri Mahabaleshwar
+    Temple") is still the same place."""
+    generic = _KIND_WORDS | _PLACE_TYPES | _DOING_WORDS
+    wa, wb = set(_words(a)) - generic, set(_words(b)) - generic
+    return bool(wa - wb) and bool(wb - wa)
+
+
 def duplicate(a: dict[str, Any], b: dict[str, Any]) -> bool:
     """The same place twice: the same name both ways, or two pins a few steps apart that the map calls the same."""
     if a is b or placeless(a.get("name", "")) or placeless(b.get("name", "")):
         return False
     na, nb = core_name(a.get("name", "")), core_name(b.get("name", ""))
-    if same_place(na, nb) and same_place(nb, na):
+    if same_place(na, nb) and same_place(nb, na) and not _each_its_own(na, nb):
         return True
     close = _pinned(a) and _pinned(b) and _km(a, b) * 1000 <= _NEAR_SAME_M
     return bool(close and a.get("label") and a.get("label") == b.get("label"))
 
 
+def _model_meal(a: dict[str, Any]) -> bool:
+    """A meal stop the plan itself wrote (not one the traveller pinned, not one added from the map's restaurants)."""
+    return a.get("kind") == "food" and not a.get("pinned") and not a.get("added")
+
+
+def _sight(a: dict[str, Any]) -> bool:
+    return a.get("kind") != "food"
+
+
+def _meal_at_sight(meal: dict[str, Any], sight: dict[str, Any]) -> bool:
+    """A meal the plan wrote under exactly a sight's name: "Om Beach" as dinner after "Om Beach". Only the very same
+    name: "Kandy Lake Club" or "Anjuna Beach Shacks" is a real place to eat by the sight, not the sight again."""
+    if not (_model_meal(meal) and _sight(sight)) or placeless(meal.get("name", "")):
+        return False
+    return _words(core_name(meal.get("name", ""))) == _words(core_name(sight.get("name", "")))
+
+
 def fold_nested(days: list[dict[str, Any]], town: str = "", only_days: set[int] | None = None) -> list[dict[str, str]]:
     """Fold each stop that is a duplicate of, or inside, another stop of the trip into that stop, in place: it leaves
     its day and the stop it belongs to says what it includes. Kept as they are: stops the traveller pinned (they asked
-    for them), meals and moments, and a stop whose day would be left with nothing to see. Returns what was folded."""
+    for them), meals and moments, and a stop whose day would be left with nothing to see. One meal is folded: a sight
+    the plan sends the traveller back to as a meal ("Om Beach" in the morning, "Om Beach" again as dinner), which some
+    models write instead of a restaurant; the meal step then fills that slot with a real one. Returns what was folded."""
     folded: list[dict[str, str]] = []
     stops = [(d, a) for d in days for a in d.get("activities", []) if a.get("kind") != "transit"
              and not a.get("placeless") and not placeless(a.get("name", ""))]  # fmt: skip
     gone: set[int] = set()
     for i, (day, inner) in enumerate(stops):
-        if inner.get("pinned") or inner.get("added") or inner.get("kind") == "food" or id(inner) in gone:
+        if inner.get("pinned") or inner.get("added") or id(inner) in gone:
             continue
+        meal = inner.get("kind") == "food"
         if only_days is not None and day.get("day") not in only_days:
             continue
         for j, (host_day, host) in enumerate(stops):
             if host is inner or id(host) in gone:
                 continue
             same_day = host_day is day
-            dup = j < i and duplicate(host, inner)
-            if not (dup or inside(inner, host, town, same_day=same_day)):
-                continue
+            if meal:  # only a meal at a sight the plan already visits: the sight stays, the meal goes
+                dup = _meal_at_sight(inner, host)
+                if not dup:
+                    continue
+            else:  # a sight repeated by a meal stop is left for the meal's turn, so the sight is what stays
+                dup = j < i and not _model_meal(host) and duplicate(host, inner)
+                if not (dup or inside(inner, host, town, same_day=same_day)):
+                    continue
             left = [a for a in day["activities"] if a is not inner and not a.get("placeless")
                     and not placeless(a.get("name", "")) and a.get("kind") != "transit"]  # fmt: skip
             if not same_day and not left:
@@ -273,7 +342,8 @@ def fold_nested(days: list[dict[str, Any]], town: str = "", only_days: set[int] 
 def nested_pairs(days: list[dict[str, Any]], town: str = "") -> list[tuple[str, str, str]]:
     """For evaluation: every (kind, stop, other) pair still in a plan that fold_nested would have folded. The same
     exemptions apply: a meal, or a stop the traveller pinned or added, is never counted as the one to fold (two
-    lunches at one restaurant, or lunch at a café inside a palace's grounds, are meals, not a sight seen twice)."""
+    lunches at one restaurant, or lunch at a café inside a palace's grounds, are meals, not a sight seen twice), except
+    a meal the plan wrote at a sight it already visits ("Om Beach", then "Om Beach" as dinner)."""
     stops = [(d, a) for d in days for a in d.get("activities", []) if a.get("kind") != "transit"
              and not a.get("placeless") and not placeless(a.get("name", ""))]  # fmt: skip
 
@@ -284,7 +354,10 @@ def nested_pairs(days: list[dict[str, Any]], town: str = "") -> list[tuple[str, 
     for i, (d1, a) in enumerate(stops):
         for d2, b in stops[i + 1 :]:
             if duplicate(a, b):
-                if foldable(b):
+                meal = b if _meal_at_sight(b, a) else a if _meal_at_sight(a, b) else None
+                if meal is not None:
+                    out.append(("duplicate", meal["name"], (a if meal is b else b)["name"]))
+                elif foldable(b):
                     out.append(("duplicate", b["name"], a["name"]))
             elif inside(b, a, town, same_day=d1 is d2):
                 if foldable(b):

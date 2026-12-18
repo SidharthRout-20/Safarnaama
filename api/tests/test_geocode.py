@@ -152,3 +152,108 @@ def test_a_one_letter_country_is_dropped_and_a_two_letter_code_matches():
                         "population": 1442271, "latitude": 27.70, "longitude": 85.32, "timezone": "Asia/Kathmandu"}]}  # fmt: skip
     assert asyncio.run(_tools(ktm, []).geocode_city("Kathmandu", "NP"))["lat"] == 27.70
     assert asyncio.run(_tools(ktm, []).geocode_city("Kathmandu", None))["lat"] == 27.70
+
+
+# ── Stops the map knows by a name made only of place words ("City Palace" in Jaipur) ─────────────────────────────
+# The golden misses: each is on the map under exactly its name, but every word is a kind of place or the town's
+# name, so the word-sharing check (stops.related) never accepted the answer and the stop stayed without a pin.
+GOLDEN_MISSES = [  # (stop, town, the map's name for it, near)
+    ("City Palace, Jaipur", "Jaipur", "City Palace", (26.92, 75.82)),
+    ("Fort Kochi", "Kochi", "Fort Kochi", (9.93, 76.26)),
+    ("Varkala Beach", "Varkala", "Varkala Beach", (8.73, 76.71)),
+    ("Om Beach", "Gokarna", "Om Beach", (14.55, 74.32)),
+    ("Sunset Point", "Mount Abu", "Sunset Point", (24.59, 72.71)),
+    ("Gurudwara Sis Ganj Sahib", "Delhi", "Gurdwara Sis Ganj Sahib", (28.65, 77.23)),
+]
+
+
+def test_a_map_answer_must_be_the_named_place_word_for_word():
+    from safarnama import stops
+
+    for stop, town, found, _ in GOLDEN_MISSES:
+        assert stops.names_place(found, stop, town), stop
+        assert not stops.related(found, stop, town=town) or stop.startswith("Gurudwara")  # why they were missed
+    for stop, town, found in [("Varkala Beach", "Varkala", "Papanasam Beach"), ("Om Beach", "Gokarna", "Kudle Beach"),
+                              ("City Palace, Jaipur", "Jaipur", "Jaipur Palace Hotel"),
+                              ("Sunset Point", "Mount Abu", "Nakki Lake")]:  # fmt: skip
+        assert not stops.names_place(found, stop, town), (stop, found)  # another place, however close
+    assert stops.without_prefix("Gurudwara Sis Ganj Sahib") == "Sis Ganj Sahib"
+    assert stops.without_prefix("Gokarna Shri Mahabaleshwar Temple", "Gokarna") == "Mahabaleshwar Temple"
+    assert stops.without_prefix("Varkala Beach", "Varkala") == "Varkala Beach"  # one word left would name no place
+
+
+class _MapByName:
+    """A map that knows places only by their own names (as Photon does), and no Wikidata. `places` maps what a search
+    must start with to the place: (lat, lng), named as searched, or (its name on the map, (lat, lng))."""
+
+    def __init__(self, places, wikidata=None):
+        self.places, self.wikidata, self.asked = places, wikidata or {}, []
+
+    async def geocode_place(self, query, near):
+        self.asked.append(query)
+        for searched, place in self.places.items():
+            name, (lat, lng) = place if isinstance(place[1], tuple) else (searched, place)
+            if query.lower().startswith(searched.lower()):
+                return {"lat": lat, "lng": lng, "label": name, "name": name}
+        return None
+
+    async def wikidata_place(self, name, near, town=""):
+        return self.wikidata.get(name)
+
+
+def _locate(tools, stop, town, near):
+    import tempfile
+    from pathlib import Path
+
+    from appcore.docstore import DocStore
+    from safarnama.service import Day, TripService
+
+    svc = TripService(DocStore(Path(tempfile.mkdtemp()) / "t.sqlite3"), lambda: None, tools)
+    day = Day(day=1, theme="t", activities=[{"name": stop, "place_query": f"{stop} {town}", "kind": "outdoor"}])
+    return asyncio.run(svc._locate([day], near, town))[0]["activities"][0]
+
+
+def test_golden_misses_get_a_pin_from_the_fallback():
+    for stop, town, found, near in GOLDEN_MISSES:
+        place = (near[0] + 0.01, near[1] + 0.01)
+        a = _locate(_MapByName({stop.split(",")[0]: (found, place)}), stop, town, near)
+        assert (a["lat"], a["lng"]) == place, stop
+        assert a["name"] == stop  # the stop keeps its own name
+
+
+def test_the_fallback_tries_the_name_in_town_then_without_its_prefix_then_wikidata():
+    near = (28.65, 77.23)
+    tools = _MapByName({"Sis Ganj Sahib": (28.656, 77.232)})  # filed only under the short name
+    a = _locate(tools, "Gurudwara Sis Ganj Sahib", "Delhi", near)
+    assert a["lat"] == 28.656 and "Sis Ganj Sahib" in tools.asked
+    assert tools.asked.index("Gurudwara Sis Ganj Sahib, Delhi") < tools.asked.index("Sis Ganj Sahib")
+    wiki = {"Sunset Point": {"lat": 24.5852, "lng": 72.6953, "label": "Sunset Point", "name": "Sunset Point"}}
+    a = _locate(_MapByName({}, wikidata=wiki), "Sunset Point", "Mount Abu", (24.59, 72.71))
+    assert (a["lat"], a["lng"]) == (24.5852, 72.6953)
+    a = _locate(_MapByName({"Nakki Lake": (24.6, 72.7)}), "Sunset Point", "Mount Abu", (24.59, 72.71))
+    assert a["lat"] is None  # a different place nearby is never taken for it
+
+
+def test_wikidata_coordinates_for_a_named_place_near_the_town():
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.headers.get("user-agent", ""))
+        if req.url.params.get("action") == "wbsearchentities":
+            return httpx.Response(200, json={"search": [
+                {"id": "Q1", "label": "City Palace", "description": "palace in Udaipur"},
+                {"id": "Q2", "label": "City Palace", "description": "palace in Jaipur"},
+                {"id": "Q3", "label": "Jaipur Palace Hotel"},
+            ]})  # fmt: skip
+        coords = {"Q1": (24.576, 73.683), "Q2": (26.9255, 75.8236)}
+        return httpx.Response(200, json={"entities": {
+            q: {"labels": {"en": {"value": "City Palace"}},
+                "claims": {"P625": [{"mainsnak": {"datavalue": {"value": {"latitude": lat, "longitude": lng}}}}]}}
+            for q, (lat, lng) in coords.items()
+        }})  # fmt: skip
+
+    t = Tools()
+    t._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    hit = asyncio.run(t.wikidata_place("City Palace, Jaipur", (26.92, 75.82), "Jaipur"))
+    assert (hit["lat"], hit["lng"]) == (26.9255, 75.8236)  # the one near Jaipur, not Udaipur's
+    assert all("safarnaama" in ua.lower() and "http" in ua for ua in seen)  # Wikimedia refuses generic clients

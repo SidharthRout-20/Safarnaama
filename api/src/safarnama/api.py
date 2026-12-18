@@ -429,15 +429,28 @@ async def plan(request: Request, body: PlanIn, svc: Trips, w: Caller) -> Streami
     _take(svc, "plan", owner)
     today = dt.date.today()
 
+    metrics = svc.metrics  # owner stats: started, then finished or failed (a client that leaves is neither)
+
     async def events() -> AsyncIterator[dict[str, Any]]:
-        async for ev in svc.plan(
-            normalize(body.prompt), today, owner, party=body.party, travellers=body.travellers,
-            budget=body.budget, currency=body.currency.upper() if body.currency else None, stay_level=body.stay_level,
-            origin=body.origin,
-        ):  # fmt: skip
-            if ev.get("event") == "done":
-                ev = {**ev, "trip": svc.view(ev["trip"], "owner")}  # never the owner hash
-            yield ev
+        if metrics:
+            metrics.plan("started")
+        ended = False
+        try:
+            async for ev in svc.plan(
+                normalize(body.prompt), today, owner, party=body.party, travellers=body.travellers,
+                budget=body.budget, currency=body.currency.upper() if body.currency else None,
+                stay_level=body.stay_level, origin=body.origin,
+            ):  # fmt: skip
+                if ev.get("event") == "done":
+                    ev = {**ev, "trip": svc.view(ev["trip"], "owner")}  # never the owner hash
+                if metrics and not ended and ev.get("event") in ("done", "error"):
+                    ended = True
+                    metrics.plan("finished" if ev["event"] == "done" else "failed")
+                yield ev
+        except Exception:
+            if metrics and not ended:
+                metrics.plan("failed")
+            raise
 
     return _stream(events)
 

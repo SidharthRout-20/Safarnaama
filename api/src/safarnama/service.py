@@ -43,7 +43,9 @@ from safarnama.liteapi import LiteAPI
 from safarnama.logic import destination_of
 
 logger = logging.getLogger(__name__)
-UA = {"User-Agent": "TripWeaver-portfolio/1.0"}
+UA = {"User-Agent": "Safarnaama-portfolio/1.0"}
+# Wikimedia refuses generic clients (403): its policy wants a name and a way to reach the site's owner.
+WIKI_UA = {"User-Agent": "Safarnaama/1.0 (https://safarnaama-jet.vercel.app; travel planner place lookup) httpx"}
 RAINY = 60  # % precipitation probability that counts as a wet day
 # One server, short timeout: when it is at capacity the Nominatim fallback answers in ~2 s instead of waiting
 # on mirrors that are usually just as busy.
@@ -662,6 +664,61 @@ class Tools:
                 await self._keep(key, hit)
         return hit
 
+    async def wikidata_place(self, name: str, near: tuple[float, float], town: str = "") -> dict[str, Any] | None:
+        """A known place's coordinates from Wikidata (P625), for a stop the map services couldn't place: the item
+        whose label or alias names it (stops.names_place) and whose coordinates are within ~40 km of the day's town.
+        Cached like map lookups (a place for 30 days, "not on Wikidata" for 3); a request that fails is not cached."""
+        from safarnama import stops
+
+        key = ("wikidata:" + name.lower(), round(near[0], 2), round(near[1], 2))
+        if key in self._cache:
+            return self._cache[key]
+        known, kept = await self._kept(key)
+        if known:
+            self._cache[key] = kept
+            return kept
+        api = "https://www.wikidata.org/w/api.php"
+        try:
+            async with self._sem:
+                r = await self.client.get(api, params={"action": "wbsearchentities", "search": name[:80],
+                                                       "language": "en", "limit": "7", "format": "json"},
+                                          headers=WIKI_UA, timeout=httpx.Timeout(8, connect=4))  # fmt: skip
+                r.raise_for_status()
+                found = r.json().get("search") or []
+                names = lambda h: (h.get("label"), (h.get("match") or {}).get("text"), *(h.get("aliases") or []))  # noqa: E731
+                ids = [h["id"] for h in found if any(n and stops.names_place(n, name, town) for n in names(h))]
+                hit = None
+                if ids:
+                    r = await self.client.get(api, params={"action": "wbgetentities", "ids": "|".join(ids[:5]),
+                                                           "props": "claims|labels", "languages": "en", "format": "json"},
+                                              headers=WIKI_UA, timeout=httpx.Timeout(8, connect=4))  # fmt: skip
+                    r.raise_for_status()
+                    entities = r.json().get("entities") or {}
+                    for qid in ids[:5]:  # in Wikidata's search order: the best-known match first
+                        e = entities.get(qid) or {}
+                        for claim in (e.get("claims") or {}).get("P625", []):
+                            v = ((claim.get("mainsnak") or {}).get("datavalue") or {}).get("value") or {}
+                            lat, lng = v.get("latitude"), v.get("longitude")
+                            if lat is None or lng is None or abs(lat - near[0]) > 0.4 or abs(lng - near[1]) > 0.4:
+                                continue
+                            label = ((e.get("labels") or {}).get("en") or {}).get("value") or name
+                            hit = {
+                                "lat": float(lat),
+                                "lng": float(lng),
+                                "label": label,
+                                "name": label,
+                                "source": "wikidata",
+                            }
+                            break
+                        if hit:
+                            break
+        except (httpx.HTTPError, ValueError, KeyError) as e:
+            logger.info("Wikidata unavailable (%s)", e.__class__.__name__)
+            return None
+        self._cache[key] = hit
+        await self._keep(key, hit)
+        return hit
+
     async def _photon(self, query: str, near: tuple[float, float]) -> dict[str, Any] | None:
         async with self._sem:
             r = await self.client.get(
@@ -1047,6 +1104,7 @@ class TripService(TripEcosystem, GuideMixin):
         self.hub = Hub()
         self.live: LiteAPI | None = None  # live hotel prices, when a LiteAPI key is set (liteapi.py)
         self.capacity: Capacity | None = None  # shared AI capacity (capacity.py); off until the app switches it on
+        self.metrics: Any = None  # owner metrics (owner.py): set by the standalone service only
 
     async def plan(
         self,
@@ -1294,6 +1352,8 @@ class TripService(TripEcosystem, GuideMixin):
                 ):
                     hit = got
                     break
+            if hit is None:
+                hit = await self._fallback_pin(a, near, city)
             found = (
                 {
                     "lat": hit["lat"],
@@ -1312,6 +1372,37 @@ class TripService(TripEcosystem, GuideMixin):
             acts = await asyncio.gather(*(one(a, where, name) for a in d.activities))
             out.append({"day": d.day, "theme": d.theme, "activities": list(acts)})
         return out
+
+    async def _fallback_pin(self, a: Activity, near: tuple[float, float], city: str) -> dict[str, Any] | None:
+        """Before a stop is left without a pin: "<name>, <town>", then the name without its prefix words ("Gurudwara
+        Sis Ganj Sahib" → "Sis Ganj Sahib"), then Wikidata's coordinates. A map answer counts when it is the named
+        place word for word (stops.names_place): "City Palace" in Jaipur, "Om Beach" in Gokarna, whose every word is a
+        kind of place or the town, so the word-sharing check above can never accept them."""
+        name = stops.bare_name(a.name)
+        in_town = f"{name}, {city}" if city and city.lower() not in name.lower() else name
+        for query in dict.fromkeys(q for q in (in_town, stops.without_prefix(a.name, city)) if len(q) >= 4):
+            try:
+                got = await self.tools.geocode_place(query, near)
+            except Exception:  # noqa: BLE001
+                logger.info("geocode failed for one stop")
+                continue
+            if (
+                got
+                and got.get("lat") is not None
+                and (
+                    stops.names_place(got.get("name") or got.get("label"), a.name, city)
+                    or stops.related(got.get("name") or got.get("label"), a.name, a.place_query, town=city)
+                )
+            ):
+                return got
+        lookup = getattr(self.tools, "wikidata_place", None)  # test doubles may not have it
+        if lookup is None:
+            return None
+        try:
+            return await lookup(name, near, city)
+        except Exception:  # noqa: BLE001
+            logger.info("Wikidata lookup failed for one stop")
+            return None
 
     async def _full_plan(self, plan_prompt: str, days: int) -> Plan:
         """The planner's itinerary for every day. A long reply cut off by the output budget keeps its complete days;
