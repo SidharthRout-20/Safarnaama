@@ -261,7 +261,7 @@ export function QuickPlan({ start = null }) {
         <span className="text-[12px] text-ink-500 tabular-nums">Step {step + 1} of {STEP_LABELS.length} · {STEP_LABELS[step]}</span>
       </div>
       {step > 0 && (
-        <div className="mt-3 flex flex-wrap gap-1.5">
+        <div className="mt-3 flex flex-wrap gap-x-1.5 gap-y-2">
           {dest && <Choice icon={MapPin} onClick={() => go(0)}>{dest.name}</Choice>}
           {when && step > 1 && <Choice icon={CalendarDays} onClick={() => go(1)}>{when.range}</Choice>}
           {party && step > 2 && <Choice icon={Users} onClick={() => go(2)}>{partyLabel(party, people)}</Choice>}
@@ -408,10 +408,10 @@ function Where({ today, seed, onSeed, onPick, personal }) {
         <input aria-label="Search places" value={query} onChange={(e) => setQuery(e.target.value.slice(0, 80))} placeholder="Search a city, state or country (e.g. Kerala, beaches, Japan)" className={`${inputClass} !pl-9`} />
       </label>
       {query.trim().length < 2 && (
-        <div className="-mx-1 mt-2.5 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="group" aria-label="Narrow the list">
+        <div className="-mx-1 mt-0.5 -mb-1 flex gap-1.5 overflow-x-auto px-1 py-2 [scrollbar-width:none]" role="group" aria-label="Narrow the list">
           {FILTERS.map((f) => (
             <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}
-              className={`shrink-0 rounded-full border px-3 py-1 text-[12.5px] font-medium transition ${filter === f.id ? 'pa-on' : 'border-white/10 bg-white/[0.03] text-ink-300 hover:text-white'}`}>{f.label}</button>
+              className={`tap shrink-0 rounded-full border px-3 py-1 text-[12.5px] font-medium transition ${filter === f.id ? 'pa-on' : 'border-white/10 bg-white/[0.03] text-ink-300 hover:text-white'}`}>{f.label}</button>
           ))}
         </div>
       )}
@@ -603,7 +603,7 @@ function ChipGroup({ label, children }) {
 function Toggle({ on, onClick, children }) {
   return (
     <button type="button" aria-pressed={on} onClick={onClick}
-      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[12.5px] font-medium transition ${on ? 'pa-on' : 'border-white/10 bg-white/[0.03] text-ink-300 hover:text-white'}`}>
+      className={`tap inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[12.5px] font-medium transition ${on ? 'pa-on' : 'border-white/10 bg-white/[0.03] text-ink-300 hover:text-white'}`}>
       {on && <Check className="size-3" />} {children}
     </button>
   )
@@ -613,7 +613,7 @@ function Note({ value, onChange }) {
   const [open, setOpen] = useState(value.length > 0)
   if (!open)
     return (
-      <button type="button" onClick={() => setOpen(true)} className="mt-4 inline-flex items-center gap-1 text-[13px] text-ink-400 transition hover:text-white">
+      <button type="button" onClick={() => setOpen(true)} className="tap mt-4 inline-flex items-center gap-1 text-[13px] text-ink-400 transition hover:text-white">
         <Sparkles className="size-3.5" /> Add a note (a birthday, a must-see…)
       </button>
     )

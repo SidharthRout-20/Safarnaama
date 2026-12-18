@@ -295,4 +295,17 @@
     height: max(100%, 44px);
     transform: translate(-50%, -50%);
   }
+  /* The theme switch (from the shared core): three 28 px buttons side by side. Each gets the full 44 px of height,
+     but only the outer edges widen, so a tap meant for one button never lands on its neighbour. */
+  [data-product='safarnama'] .theme-seg [role='radio']::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 44px;
+    transform: translateY(-50%);
+  }
+  [data-product='safarnama'] .theme-seg [role='radio']:first-of-type::before { left: -8px; }
+  [data-product='safarnama'] .theme-seg [role='radio']:last-of-type::before { right: -8px; }
 }
