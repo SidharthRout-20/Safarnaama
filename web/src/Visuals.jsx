@@ -216,7 +216,7 @@ export function DestinationStrip({ onPick }) {
 export function PhotoCredits() {
   return (
     <details className="text-[11.5px] text-ink-500">
-      <summary className="cursor-pointer hover:text-ink-300">Photo credits</summary>
+      <summary className="tap cursor-pointer hover:text-ink-300">Photo credits</summary>
       <ul className="mt-2 grid gap-1 sm:grid-cols-2">
         {Object.entries(PHOTOS).map(([name, p]) => (
           <li key={name}>

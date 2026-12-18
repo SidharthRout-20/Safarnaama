@@ -75,7 +75,7 @@ export function AccountBar({ onTrips }) {
     <div className="mx-auto max-w-md text-center text-[12.5px] text-ink-400">
       {!open ? (
         <p>
-          <button type="button" className="font-medium text-ink-200 underline-offset-4 hover:text-white hover:underline" onClick={() => setOpen(true)}>Sign in</button>{' '}
+          <button type="button" className="tap font-medium text-ink-200 underline-offset-4 hover:text-white hover:underline" onClick={() => setOpen(true)}>Sign in</button>{' '}
           to keep your trips on every device, and safe if this browser's data is cleared. Optional: everything works
           without it, and your trips stay private unless you share a link.
         </p>
