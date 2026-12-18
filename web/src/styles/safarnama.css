@@ -281,3 +281,18 @@
 @media (prefers-reduced-motion: reduce) {
   .sn-cloud, .sn-pulse, .sn-printing, .sn-dots::after { animation: none; }
 }
+
+/* Touch screens: small controls (chips, pills, steppers, Back, the photo credit) get a 44 px touch area around them,
+   without changing how they look. A mouse never sees it. */
+@media (pointer: coarse) {
+  [data-product='safarnama'] :is(.chip, .pc-pill, .tap):not(.absolute, .fixed, .sticky) { position: relative; }
+  [data-product='safarnama'] :is(.chip, .pc-pill, .tap)::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}

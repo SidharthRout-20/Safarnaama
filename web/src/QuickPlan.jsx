@@ -247,7 +247,7 @@ export function QuickPlan({ start = null }) {
       {/* progress + the choices so far (tap one to change it) */}
       <div className="flex items-center gap-3">
         {step > 0 && (
-          <button type="button" onClick={() => go(step - 1)} aria-label="Back" className="grid size-8 shrink-0 place-items-center rounded-full bg-white/[0.05] text-ink-300 transition hover:text-white">
+          <button type="button" onClick={() => go(step - 1)} aria-label="Back" className="tap grid size-8 shrink-0 place-items-center rounded-full bg-white/[0.05] text-ink-300 transition hover:text-white">
             <ArrowLeft className="size-4" />
           </button>
         )}
@@ -456,7 +456,7 @@ function Where({ today, seed, onSeed, onPick, personal }) {
                 <img src={photoFor(d.name).src} alt="" loading={i < 3 ? 'eager' : 'lazy'} decoding="async" className="absolute inset-0 size-full object-cover transition duration-700 ease-out group-hover:scale-[1.06]" />
               )}
               <span aria-hidden className="absolute inset-0 bg-[linear-gradient(to_top,rgb(0_0_0/0.78),rgb(0_0_0/0.25)_55%,transparent)]" />
-              {photoFor(d.name) && <span className="absolute top-2.5 left-2.5 rounded-full bg-black/35 px-2 py-0.5 text-[10.5px] font-medium text-[#fff]/90 backdrop-blur">{photoFor(d.name).landmark}</span>}
+              {photoFor(d.name) && <span title={photoFor(d.name).landmark} className="absolute top-2.5 left-2.5 max-w-[calc(100%-3.25rem)] truncate rounded-full bg-black/35 px-2 py-0.5 text-[10.5px] font-medium text-[#fff]/90 backdrop-blur">{photoFor(d.name).landmark}</span>}
               <span className="relative text-[11px] font-medium text-on-accent/80">{d.country}</span>
               <span className="relative text-[19px] leading-tight font-semibold tracking-tight">{d.name}</span>
               <span className="relative mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-on-accent/85">{d.hook}</span>
@@ -469,10 +469,10 @@ function Where({ today, seed, onSeed, onPick, personal }) {
       {typing ? (
         <form className="mt-3 flex gap-2" onSubmit={(e) => (e.preventDefault(), custom && onPick(custom))}>
           <input autoFocus aria-label="Destination" className={inputClass} value={text} onChange={(e) => setText(e.target.value)} placeholder="City, country (e.g. Shillong, India)" />
-          <Button accent={ACCENT} type="submit" disabled={!custom}>Next</Button>
+          <Button accent={ACCENT} className="tap" type="submit" disabled={!custom}>Next</Button>
         </form>
       ) : (
-        <button type="button" onClick={() => setTyping(true)} className="mt-3 inline-flex items-center gap-1 text-[13px] text-ink-400 transition hover:text-white">
+        <button type="button" onClick={() => setTyping(true)} className="tap mt-3 inline-flex items-center gap-1 text-[13px] text-ink-400 transition hover:text-white">
           <Plus className="size-3.5" /> Somewhere else
         </button>
       )}
@@ -516,12 +516,12 @@ function When({ today, dest, onPick }) {
             <input type="number" min="1" max={MAX_TRIP_DAYS} aria-label="Days" className={`${inputClass} !w-16`} value={days} onChange={(e) => setDays(Math.min(60, Math.max(1, Number(e.target.value) || 1)))} />
             days
           </label>
-          <Button accent={ACCENT} disabled={!start || Boolean(problem)} onClick={pickCustom}>Next</Button>
+          <Button accent={ACCENT} className="tap" disabled={!start || Boolean(problem)} onClick={pickCustom}>Next</Button>
           {start && !problem && <p className="w-full text-[12.5px] text-ink-400">{(() => { const [y, m, d] = start.split('-').map(Number); return rangeText(new Date(y, m - 1, d), days, today) })()}</p>}
           {problem && <p role="alert" className="w-full text-[12.5px] text-amber-300">{problem}</p>}
         </div>
       ) : (
-        <button type="button" onClick={() => setCustom(true)} className="mt-3 inline-flex items-center gap-1 text-[13px] text-ink-400 transition hover:text-white">
+        <button type="button" onClick={() => setCustom(true)} className="tap mt-3 inline-flex items-center gap-1 text-[13px] text-ink-400 transition hover:text-white">
           <CalendarDays className="size-3.5" /> Pick dates
         </button>
       )}
@@ -573,7 +573,7 @@ function Who({ onPick, selected, people }) {
             )}
           </div>
           <p className="mt-2 text-[12px] text-ink-500">Costs, rooms and the booking links use this. You can change it later on the trip.</p>
-          <Button accent={ACCENT} className="mt-3" onClick={() => onPick(asking, { adults: count.adults, kids: asking === 'family' ? count.kids : 0 })}>Next</Button>
+          <Button accent={ACCENT} className="tap mt-3" onClick={() => onPick(asking, { adults: count.adults, kids: asking === 'family' ? count.kids : 0 })}>Next</Button>
         </div>
       )}
     </div>
@@ -584,9 +584,9 @@ export function Stepper({ label, value, min, max, onChange }) {
   return (
     <div role="group" aria-label={label} className="flex items-center gap-2">
       <span className="text-[13px] text-ink-300">{label}</span>
-      <button type="button" aria-label={`Fewer ${label.toLowerCase()}`} disabled={value <= min} onClick={() => onChange(Math.max(min, value - 1))} className="grid size-8 place-items-center rounded-full bg-white/[0.06] text-white disabled:opacity-40"><Minus className="size-3.5" /></button>
+      <button type="button" aria-label={`Fewer ${label.toLowerCase()}`} disabled={value <= min} onClick={() => onChange(Math.max(min, value - 1))} className="tap grid size-8 place-items-center rounded-full bg-white/[0.06] text-white disabled:opacity-40"><Minus className="size-3.5" /></button>
       <output aria-live="polite" className="pc-head w-7 text-center text-[20px] text-white tabular-nums">{value}</output>
-      <button type="button" aria-label={`More ${label.toLowerCase()}`} disabled={value >= max} onClick={() => onChange(Math.min(max, value + 1))} className="grid size-8 place-items-center rounded-full bg-white/[0.06] text-white disabled:opacity-40"><Plus className="size-3.5" /></button>
+      <button type="button" aria-label={`More ${label.toLowerCase()}`} disabled={value >= max} onClick={() => onChange(Math.min(max, value + 1))} className="tap grid size-8 place-items-center rounded-full bg-white/[0.06] text-white disabled:opacity-40"><Plus className="size-3.5" /></button>
     </div>
   )
 }

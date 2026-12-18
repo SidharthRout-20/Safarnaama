@@ -81,7 +81,7 @@ export function PhotoCredit({ photo, className = '' }) {
         aria-label={`Photo credit: ${photo.landmark}`}
         aria-expanded={open}
         onClick={(e) => (e.stopPropagation(), e.preventDefault(), setOpen((o) => !o))}
-        className="grid size-6 place-items-center rounded-full bg-black/35 text-[#fff]/85 backdrop-blur transition hover:bg-black/55 hover:text-[#fff]"
+        className="tap grid size-6 place-items-center rounded-full bg-black/35 text-[#fff]/85 backdrop-blur transition hover:bg-black/55 hover:text-[#fff]"
       >
         <Info className="size-3.5" />
       </button>
