@@ -2,6 +2,7 @@ import '@fontsource-variable/inter'
 import { ShellProvider } from '@appcore/web/ui'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { Analytics } from '@vercel/analytics/react'
 import SafarnamaApp from './App'
 import './styles/app.css'
 
@@ -11,5 +12,7 @@ createRoot(document.getElementById('root')).render(
     <ShellProvider>
       <SafarnamaApp basePath="" />
     </ShellProvider>
+    {/* Vercel Web Analytics: page views and visitors, no cookies. */}
+    <Analytics />
   </StrictMode>,
 )
