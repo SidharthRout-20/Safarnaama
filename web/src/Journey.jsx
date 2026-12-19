@@ -188,6 +188,16 @@ const watchNarrow = (fn) => {
 }
 const useNarrow = () => useSyncExternalStore(watchNarrow, () => window.matchMedia(NARROW).matches, () => false)
 const TILT = [-6, 4, -3, 7, -5, 3, -7, 5, -2, 6, -4, 2, -6, 4, -3]
+// When the plan is ready the bag shuts: the lid swings over (about 0.6 s), the zip runs round, and the "Packed" stamp
+// has landed by about 1.0 s. The planner opens the trip no sooner than BAG_SHUT_MS after the plan is ready, so the stamp
+// is seen before the page changes (afterBagShuts).
+const SHUT = { zip: 0.4, zipFor: 0.65, pull: 1.0, stamp: 0.7 }
+export const BAG_SHUT_MS = 1700
+
+/** Resolves once `work` has finished and the bag has had BAG_SHUT_MS to shut, whichever is later. */
+export const afterBagShuts = (work, ms = BAG_SHUT_MS) =>
+  Promise.all([Promise.resolve(work).catch(() => null), new Promise((r) => setTimeout(r, ms))]).then(([v]) => v)
+
 const SHELL = { background: 'linear-gradient(135deg, var(--pa-1), var(--pa-2) 55%, var(--pa-3))' }
 const LINING = { background: 'color-mix(in oklab, var(--pa-2) 9%, var(--color-ink-950, #0b0d14))' }
 
@@ -209,7 +219,7 @@ function Suitcase({ items, closed, to, onTakeOut }) {
       {/* once the lid is shut, where it stood: a passport stamp */}
       <AnimatePresence>
         {closed && (
-          <motion.div initial={{ opacity: 0, scale: 1.8, rotate: -18 }} animate={{ opacity: 1, scale: 1, rotate: -5 }} transition={{ type: 'spring', stiffness: 480, damping: 15, delay: 1.1 }}
+          <motion.div initial={{ opacity: 0, scale: 1.8, rotate: -18 }} animate={{ opacity: 1, scale: 1, rotate: -5 }} transition={{ type: 'spring', stiffness: 480, damping: 15, delay: SHUT.stamp }}
             className="sn-stamp absolute inset-x-8 top-3 rounded-xl px-3 py-2 text-center" style={cardColour(2)}>
             <p className="flex items-center justify-center gap-1.5 text-[10.5px] font-bold tracking-[0.14em] uppercase"><Check className="size-3.5" /> Packed</p>
             <p className="mt-0.5 text-[12px] font-medium opacity-90">{items.length} thing{items.length === 1 ? '' : 's'}{place ? ` for ${place}` : ''}</p>
@@ -250,7 +260,7 @@ function Suitcase({ items, closed, to, onTakeOut }) {
         </div>
         {/* the lid, hinged on the base's top edge: propped open, then it swings over and shuts */}
         <motion.div className="absolute inset-x-0 bottom-full origin-bottom" style={{ height: H, transformStyle: 'preserve-3d' }}
-          initial={false} animate={{ rotateX: closed ? -180 : 56 }} transition={{ type: 'spring', stiffness: 60, damping: 13, mass: 1.2 }} aria-hidden>
+          initial={false} animate={{ rotateX: closed ? -180 : 56 }} transition={{ type: 'spring', stiffness: 80, damping: 14 }} aria-hidden>
           <div className="absolute inset-0 rounded-[18px] p-[5px]" style={{ ...SHELL, backfaceVisibility: 'hidden' }}>
             <div className="relative h-full rounded-[14px]" style={LINING}>
               <div className="absolute inset-x-4 top-4 bottom-8 rounded-xl border-2 border-dashed border-white/15 bg-[repeating-linear-gradient(45deg,transparent_0_6px,rgb(255_255_255/0.04)_6px_7px)]" />
@@ -266,8 +276,8 @@ function Suitcase({ items, closed, to, onTakeOut }) {
         {closed && (
           <svg viewBox={`0 0 ${W} ${H}`} className="pointer-events-none absolute inset-0" aria-hidden>
             <motion.rect x="9" y="9" width={W - 18} height={H - 18} rx="16" fill="none" stroke="white" strokeOpacity="0.85" strokeWidth="2.5" strokeDasharray="1 4" strokeLinecap="round"
-              initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.9, delay: 0.55, ease: 'easeInOut' }} />
-            <motion.g initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.4 }}>
+              initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: SHUT.zipFor, delay: SHUT.zip, ease: 'easeInOut' }} />
+            <motion.g initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: SHUT.pull }}>
               <rect x={W / 2 - 4} y="2" width="8" height="15" rx="3" fill="white" />
               <circle cx={W / 2} cy="13" r="1.6" fill="var(--pa-3)" />
             </motion.g>
@@ -277,7 +287,7 @@ function Suitcase({ items, closed, to, onTakeOut }) {
       {/* the handle, and the tag swinging from it */}
       <span className="absolute left-1/2 h-4 w-16 -translate-x-1/2 rounded-b-xl border-[5px] border-t-0" style={{ top: 86 + H, borderColor: 'var(--pa-3)' }} aria-hidden />
       <motion.div className="absolute origin-top" style={{ top: 86 + H + 12, left: 'calc(50% - 30px)' }}
-        animate={{ rotate: closed ? [0, 14, -9, 5, 0] : [-4, 4] }} transition={closed ? { duration: 1.6, delay: 0.4 } : { duration: 2.4, repeat: Infinity, repeatType: 'mirror', ease: 'easeInOut' }}>
+        animate={{ rotate: closed ? [0, 14, -9, 5, 0] : [-4, 4] }} transition={closed ? { duration: 1.4, delay: 0.3 } : { duration: 2.4, repeat: Infinity, repeatType: 'mirror', ease: 'easeInOut' }}>
         <span className="mx-auto block h-2.5 w-0.5 rounded-full opacity-70" style={{ background: 'var(--pa-3)' }} aria-hidden />
         <div className="w-[104px] rounded-md px-2 py-1.5 shadow-md shadow-black/20" style={cardColour(0)}>
           <p className="truncate text-[11px] font-black tracking-[0.12em] uppercase">{place || 'Your trip'}</p>

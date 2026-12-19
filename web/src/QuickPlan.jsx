@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { navigate } from '@appcore/web/router'
 import { errorText } from '@appcore/web/http'
 import { Button, ErrorNote, inputClass } from '@appcore/web/ui'
-import { JourneyLoader, packIdeas, packingWithPicks } from './Journey'
+import { afterBagShuts, JourneyLoader, packIdeas, packingWithPicks } from './Journey'
 import { tripApi, trips as tripsApi } from './api'
 import { appPath } from './base'
 import { availableExamples } from './examples'
@@ -215,7 +215,7 @@ export function QuickPlan({ start = null }) {
       ...(origin.trim() ? { origin: origin.trim().slice(0, 80) } : {}),
       ...(Number(budget) > 0 ? { budget: Number(budget), currency } : {}),
       ...(stayLevel ? { stay_level: stayLevel } : {}),
-    }, addPacking)
+    }, (t) => afterBagShuts(addPacking(t))) // the trip opens once the picks are saved and the suitcase has shut
   }
   const toggle = (list, set, id) => set(list.includes(id) ? list.filter((x) => x !== id) : [...list, id])
 
