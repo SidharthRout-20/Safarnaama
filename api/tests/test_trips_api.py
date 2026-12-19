@@ -327,3 +327,33 @@ def test_link_previews_show_a_shared_trip_and_leak_nothing_without_its_key(app_c
     assert "Lisbon" not in bare and 'content="Safarnaama · Plan, book and keep every journey"' in bare
     evil = c.get(f"/api/trips/{trip['id']}/preview", params={"share": '"><script>x</script>'}).text
     assert "<script>x" not in evil
+
+
+def test_the_packing_list_arrives_while_the_trip_is_planned(app_client):
+    """Right after the forecast, the stream sends the trip's packing list (same rules as the trip's own list)."""
+    c = app_client
+    c.headers["X-Trip-Owner"] = c.post("/api/trips/owner").json()["token"]
+    events = parse_sse(c.post("/api/trips/plan", json={"prompt": "2 days in Lisbon from May 1 2030, love food"}).text)
+    order = [d["step"] if e == "step" else e for e, d in events]
+    assert order.index("weather") < order.index("packing") < order.index("plan")
+    items = next(d["items"] for e, d in events if e == "packing")
+    texts = [i["text"] for i in items]
+    assert texts[:5] == ["ID / passport and visas", "Phone charger and power adapter", "Travel insurance details",
+                         "Personal medication", "Clothes for 2 days"]  # fmt: skip
+    # From the forecast: 80% rain on day 1, 36°C on day 2. Not yet: air quality and outdoor stops, known later.
+    assert {"Umbrella or rain jacket", "Sunscreen and hat", "Refillable water bottle"} <= set(texts)
+    assert "Face mask" not in texts and "Comfortable walking shoes" not in texts
+    assert next(i["why"] for i in items if i["text"] == "Umbrella or rain jacket") == "rain likely on 1 day"
+    # The trip's own list (made when it opens) has every early item with the same words, and may add more.
+    trip = events[-1][1]["trip"]
+    full = [i["text"] for i in c.post(f"/api/trips/{trip['id']}/checklists/packing").json()["checklists"][0]["items"]]
+    assert set(texts) <= set(full)
+
+
+def test_a_family_trip_packs_for_the_children_while_it_is_planned(app_client):
+    c = app_client
+    c.headers["X-Trip-Owner"] = c.post("/api/trips/owner").json()["token"]
+    body = {"prompt": "2 days in Lisbon from May 1 2030", "party": "family", "travellers": 4}
+    events = parse_sse(c.post("/api/trips/plan", json=body).text)
+    texts = [i["text"] for e, d in events if e == "packing" for i in d["items"]]
+    assert "Snacks and entertainment for kids" in texts and "Kids' medication" in texts

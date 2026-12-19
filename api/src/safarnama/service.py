@@ -1181,6 +1181,12 @@ class TripService(TripEcosystem, GuideMixin):
             if climate
             else "No forecast for these dates (too far ahead or no date given)",
         )
+        # "Pack while you wait": the trip's packing list from what's known now (length, forecast, who's going, how
+        # many places), by the same rules as the list the trip gets (logic.packing_list). Outdoor stops and air
+        # quality are only known later, so the trip's own list can still add to this one.
+        yield {"event": "packing", "items": trip_logic.packing_list(
+            {"days": [{"weather": w} for w in wx], "party": {"type": req.party},
+             "request": req.model_dump(mode="json"), "destinations": destinations})}  # fmt: skip
         sun_lines = []
         for i, d in enumerate(dates):
             place = dest_for_day[i + 1]
