@@ -23,7 +23,7 @@ import { ErrorNote, inputClass, Spinner } from '@appcore/web/ui'
 import { useDone } from './DayParts'
 import { CostDraft } from './Journey'
 import { costsById, dayCost, foodIcon, inPlan, LEVELS, lightestDay, rangeText, STOP_ICON, THING_TYPES, TRAVEL_ICON, weatherIcon } from './guideKit'
-import { dateRange, isMoment, safeLink } from './logic'
+import { costLeads, dateRange, isMoment, localDate, safeLink, sectionOrder } from './logic'
 import { shortMoney } from './money'
 import { cardColour } from './skin'
 import { StayFinder, StayLinks } from './Stays'
@@ -31,9 +31,7 @@ import { stays as stayWindows, travelLinks } from './booking'
 
 const TripMap = lazy(() => import('./TripMap').then((m) => ({ default: m.TripMap })))
 const ORIGIN_KEY = 'safarnaama-origin'
-const SECTIONS = [
-  ['stay', 'Stay'], ['days', 'Days'], ['eat', 'Eat'], ['do', 'Do'], ['around', 'Getting around'], ['money', 'Money'], ['pack', 'Take it'],
-]  // prettier-ignore
+const SECTIONS = { stay: 'Stay', days: 'Days', eat: 'Eat', do: 'Do', around: 'Getting around', money: 'Money', pack: 'Take it' }
 const tilt = (i) => [-1.4, 1, -0.6, 1.3, -1, 0.7][i % 6]
 const safe = (fn, fallback = null) => {
   try {
@@ -77,7 +75,7 @@ function useGuide(api, trip, canMake) {
   return { ...state, make, set: (r) => setState({ guide: r.guide, estimate: r.estimate, live: r.live, status: 'ready', error: null }) }
 }
 
-export function Guidebook({ trip, api, owner, member, keep, setNote, slots }) {
+export function Guidebook({ trip, api, owner, member, keep, setNote, slots, phase = 'planning' }) {
   const canMake = owner || member
   const g = useGuide(api, trip, canMake)
   // The owner's pick is saved on the trip (everyone it's shared with sees the same estimate); anyone else's stays a
@@ -108,32 +106,51 @@ export function Guidebook({ trip, api, owner, member, keep, setNote, slots }) {
     }
   }
   const making = g.status === 'making' || (g.status === 'loading' && canMake)
-  return (
-    <div className="space-y-12">
-      <CostMeter est={tier ? levels[tier] : null} tier={tier} cur={cur} trip={trip} making={making} error={g.status === 'error' ? g.error : null} onRetry={() => void g.make(undefined, true)} />
-      <JumpNav hide={slots.money ? [] : ['money']} />
-      <Section id="stay" kicker="Where you'll stay" title="Pick your kind of stay">
+  const meter = <CostMeter key="cost" est={tier ? levels[tier] : null} tier={tier} cur={cur} trip={trip} making={making} error={g.status === 'error' ? g.error : null} onRetry={() => void g.make(undefined, true)} />
+  const order = sectionOrder(phase).filter((id) => id !== 'money' || slots.money)
+  const sections = {
+    stay: (
+      <Section key="stay" id="stay" kicker="Where you'll stay" title="Pick your kind of stay">
         <StayPicker trip={trip} api={api} guide={g.guide} levels={levels} tier={tier} onPick={choose} cur={cur} people={people} setNote={setNote} making={making} live={g.live} />
       </Section>
-      <Section id="days" kicker="Your days" title="Swipe through the trip">
+    ),
+    days: (
+      <Section key="days" id="days" kicker="Your days" title="Swipe through the trip">
         <DayCarousel trip={trip} guide={g.guide} cur={cur} people={people} />
         {owner && slots.editor && <Fold id="g-editor" label="Change the plan: add, move or re-plan stops">{slots.editor}</Fold>}
       </Section>
-      <Section id="eat" kicker="Eat like a local" title="The food haul">
+    ),
+    eat: (
+      <Section key="eat" id="eat" kicker="Eat like a local" title="The food haul">
         {g.guide ? <FoodHaul trip={trip} guide={g.guide} cur={cur} owner={owner} busy={busy} onAdd={add} /> : <Placeholder making={making} />}
       </Section>
-      <Section id="do" kicker="Things to do" title="Adventure, culture and local life">
+    ),
+    do: (
+      <Section key="do" id="do" kicker="Things to do" title="Adventure, culture and local life">
         {g.guide ? <Things trip={trip} guide={g.guide} cur={cur} owner={owner} busy={busy} onAdd={add} /> : <Placeholder making={making} />}
         {slots.explore && <Fold id="g-nearby" label="Browse everything nearby on the map (OpenStreetMap)">{slots.explore}</Fold>}
       </Section>
-      <Section id="around" kicker="Getting there and around" title="Fares and good to know">
+    ),
+    around: (
+      <Section key="around" id="around" kicker="Getting there and around" title="Fares and good to know">
         {g.guide ? <Around trip={trip} people={people} guide={g.guide} cur={cur} canMake={canMake} onOrigin={(o) => { safe(() => localStorage.setItem(ORIGIN_KEY, o)); void g.make(o, true) }} making={g.status === 'making'} /> : <Placeholder making={making} />}
       </Section>
-      {slots.money && <Section id="money" kicker="Money" title="What's left to spend">{slots.money}</Section>}
-      <Section id="pack" kicker="Take it with you" title="Your trip pack">
+    ),
+    money: <Section key="money" id="money" kicker="Money" title="What's left to spend">{slots.money}</Section>,
+    pack: (
+      <Section key="pack" id="pack" kicker="Take it with you" title="Your trip pack">
         {slots.pack}
         {slots.bookings && <Fold id="g-bookings" label="Bookings and documents">{slots.bookings}</Fold>}
       </Section>
+    ),
+  }
+  const leads = costLeads(phase)
+  return (
+    <div className="space-y-12">
+      {leads && meter}
+      <JumpNav order={order} />
+      {/* On the road and after, the likely cost sits with the money: just above it, or where it would be. */}
+      {sectionOrder(phase).flatMap((id) => [...(id === 'money' && !leads ? [meter] : []), ...(order.includes(id) ? [sections[id]] : [])])}
       {g.guide && <p className="text-center text-[11.5px] text-ink-500">Costs marked ≈ are typical prices for the season from Safarnaama's guide, not live prices or availability. Places are checked on OpenStreetMap.</p>}
     </div>
   )
@@ -178,12 +195,12 @@ function Placeholder({ making }) {
 }
 
 /** Sticky chapter pills: jump anywhere in the guide. */
-function JumpNav({ hide = [] }) {
+function JumpNav({ order }) {
   return (
     <nav aria-label="Guide sections" className="sticky top-16 z-20 -mx-4 overflow-x-auto px-4 [scrollbar-width:none]">
       <div className="ui-tabs-list inline-flex gap-0.5 rounded-xl border border-white/[0.06] bg-ink-900/85 p-1 backdrop-blur-md">
-        {SECTIONS.filter(([id]) => !hide.includes(id)).map(([id, label]) => (
-          <a key={id} href={`#g-${id}`} className="ui-tab rounded-lg px-3 py-1.5 text-[12.5px] font-medium whitespace-nowrap text-ink-300 hover:text-white">{label}</a>
+        {order.map((id) => (
+          <a key={id} href={`#g-${id}`} className="ui-tab rounded-lg px-3 py-1.5 text-[12.5px] font-medium whitespace-nowrap text-ink-300 hover:text-white">{SECTIONS[id]}</a>
         ))}
       </div>
     </nav>
@@ -288,9 +305,18 @@ function StayPicker({ trip, api, guide, levels, tier, onPick, cur, people, setNo
 function DayCarousel({ trip, guide, cur, people }) {
   const reduce = useReducedMotion()
   const track = useRef(null)
-  const [at, setAt] = useState(0)
+  // During the trip the cards open at today's (by the traveller's own clock); otherwise at day 1.
+  const today = trip.days.findIndex((d) => d.date === localDate())
+  const [at, setAt] = useState(() => Math.max(0, today))
   const [open, setOpen] = useState(null)
   const [done, toggleDone] = useDone(trip.id)
+  // Brings today's card to the centre without moving the page (scrollIntoView would scroll the window too).
+  useEffect(() => {
+    const el = track.current
+    const card = el?.children[today]
+    if (!card || today < 1) return
+    el.scrollLeft += card.getBoundingClientRect().left - el.getBoundingClientRect().left - (el.clientWidth - card.offsetWidth) / 2
+  }, [today])
   const [map, setMap] = useState(false)
   const mapRef = useRef(null)
   // Opening the map below the cards: bring it into view (it's ~850 px down on a phone).
@@ -327,7 +353,7 @@ function DayCarousel({ trip, guide, cur, people }) {
             <article key={d.day} className="pc-card w-[min(86vw,400px)] shrink-0 snap-center p-4 sm:p-5" style={{ ...cardColour(i), transform: `rotate(${tilt(i) * 0.6}deg)` }}>
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="pc-head text-[13px] tracking-[0.1em]">Day {d.day}{d.date ? ` · ${dateRange(d.date)}` : ''}</p>
+                  <p className="pc-head text-[13px] tracking-[0.1em]">Day {d.day}{i === today ? ' · today' : d.date ? ` · ${dateRange(d.date)}` : ''}</p>
                   <h3 className="pc-head mt-0.5 text-[24px] leading-[1.02]">{d.theme || 'Your day'}</h3>
                 </div>
                 {d.weather?.tmax != null && <span className="pc-chip shrink-0 text-[14px]"><Icon of={weatherIcon(d.weather)} className="size-4" /> {Math.round(d.weather.tmax)}°</span>}
