@@ -29,15 +29,15 @@ const STAMPS = [
 ]
 const ORDER = STAMPS.map((s) => s.id)
 
-// Things people forget, by the kind of place (choices.js tags) and whether the trip crosses a border.
+// Things people forget, by the kind of place (the tags in choices.js: 'beaches', not 'beach') and whether the trip crosses a border.
 const PACK = {
-  always: ['Phone charger', 'Power bank', 'Your medicines', 'Some cash', 'ID and tickets'],
-  beach: ['Sunscreen', 'Swimwear', 'Flip-flops', 'Sunglasses'],
+  always: ['Phone charger', 'Power bank', 'Personal medication', 'Some cash', 'ID and tickets'],
+  beaches: ['Sunscreen', 'Swimwear', 'Flip-flops', 'Sunglasses'],
   hills: ['Warm jacket', 'Walking shoes', 'Lip balm', 'Thermals'],
   snow: ['Thermals', 'Gloves', 'Warm jacket'],
   spiritual: ['Clothes covering shoulders and knees', 'Socks for temples'],
   heritage: ['Comfortable walking shoes', 'A hat'],
-  nature: ['Insect repellent', 'Reusable water bottle'],
+  nature: ['Insect repellent', 'Refillable water bottle'],
   abroad: ['Passport and visa', 'Travel adapter', 'Travel insurance papers'],
 }
 
@@ -47,6 +47,22 @@ export function packIdeas(dest) {
   const abroad = dest?.country && !/^india$/i.test(dest.country)
   const pool = [...(abroad ? PACK.abroad : []), ...tags.flatMap((t) => PACK[t] ?? []), ...PACK.always]
   return [...new Set(pool)].slice(0, 8)
+}
+
+/** Whether one packing item already covers another ("Sunscreen and hat" covers "Sunscreen"). */
+const covers = (a, b) => {
+  const [x, y] = [a.toLowerCase(), b.toLowerCase()]
+  return x.includes(y) || y.includes(x)
+}
+
+/**
+ * What the wait shows: `needs` is the trip's packing list from the forecast, length and party (the planner's `packing`
+ * event), each with its reason (none for the essentials every trip gets); `extras` are the ideas for this kind of place
+ * that it doesn't already cover, for the traveller to tap.
+ */
+export function packChoices(needs = [], ideas = []) {
+  const listed = needs.filter((n) => n && typeof n.text === 'string').map((n) => ({ text: n.text, why: n.why && n.why !== 'always' ? String(n.why) : null }))
+  return { needs: listed, extras: ideas.filter((i) => !listed.some((n) => covers(n.text, i))) }
 }
 
 /**
@@ -60,8 +76,7 @@ export function packingWithPicks(checklists = [], picks = [], id = () => Math.ra
     lists.unshift({ id: id(), title: 'Packing list', kind: 'packing', items: [] })
     i = 0
   }
-  const have = lists[i].items.map((x) => x.text.toLowerCase())
-  const add = picks.filter((p) => !have.some((h) => h.includes(p.toLowerCase()) || p.toLowerCase().includes(h)))
+  const add = picks.filter((p) => !lists[i].items.some((x) => covers(x.text, p)))
   lists[i] = { ...lists[i], items: [...lists[i].items, ...add.map((text) => ({ id: id(), text, done: false, why: 'You picked it while your trip was planned' }))] }
   return lists
 }
@@ -141,21 +156,47 @@ function Stamp({ stamp, detail, i }) {
   )
 }
 
-/** Tap what you'll need: it flies into the suitcase (a shared layout animation) and goes onto the packing list. */
-function PackWhileYouWait({ ideas, packed, setPacked }) {
+/**
+ * The packing list as the planner works it out: once the forecast is in, what the trip needs appears with the reason
+ * ("lows of 10°C or less"). Tap anything else you'll need: it flies into the suitcase (a shared layout animation) and
+ * goes onto the packing list.
+ */
+function PackWhileYouWait({ needs: given, ideas, packed, setPacked }) {
   const toggle = (item) => setPacked((p) => (p.includes(item) ? p.filter((x) => x !== item) : [...p, item]))
+  const { needs, extras } = packChoices(given, ideas)
+  const reasoned = needs.filter((n) => n.why)
+  const basics = needs.filter((n) => !n.why)
   return (
     <div className="rounded-2xl border border-white/[0.07] p-4">
       <p className="text-[13.5px] font-semibold text-white">Pack while you wait</p>
-      <p className="text-[12px] text-ink-400">Tap what you'll need; it goes onto this trip's packing list.</p>
+      <p className="text-[12px] text-ink-400">
+        {needs.length ? 'Your packing list, from the forecast and who’s going. Tap anything else you’ll need.' : 'Tap what you’ll need; it goes onto this trip’s packing list.'}
+      </p>
+      {needs.length > 0 && (
+        <ul className="mt-3 grid gap-1.5 sm:grid-cols-2" aria-label="On your packing list">
+          {reasoned.map((n, i) => (
+            <motion.li key={n.text} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }}
+              className="flex items-start gap-2 rounded-xl bg-white/[0.04] px-3 py-2">
+              <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-400" aria-hidden />
+              <span className="min-w-0 text-[12.5px] leading-snug text-white">{n.text}<span className="block text-[11.5px] text-ink-400">{n.why}</span></span>
+            </motion.li>
+          ))}
+          {basics.length > 0 && (
+            <motion.li initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: reasoned.length * 0.08 }}
+              className="flex items-start gap-2 px-3 py-1 text-[11.5px] leading-snug text-ink-400 sm:col-span-2">
+              <Check className="mt-0.5 size-3.5 shrink-0" aria-hidden /> <span>And the essentials: {basics.map((n) => n.text).join(', ')}</span>
+            </motion.li>
+          )}
+        </ul>
+      )}
       <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
         <ul className="flex flex-wrap gap-1.5">
-          {ideas.filter((x) => !packed.includes(x)).map((item) => (
+          {extras.filter((x) => !packed.includes(x)).map((item) => (
             <motion.li key={item} layoutId={`pack-${item}`}>
               <button type="button" onClick={() => toggle(item)} className="chip">{item}</button>
             </motion.li>
           ))}
-          {ideas.every((x) => packed.includes(x)) && <li className="text-[12px] text-ink-400">All packed. Nice.</li>}
+          {extras.every((x) => packed.includes(x)) && <li className="text-[12px] text-ink-400">All packed. Nice.</li>}
         </ul>
         <motion.div key={packed.length} initial={{ rotate: 0 }} animate={packed.length ? { rotate: [0, -4, 3, 0], y: [0, -3, 0] } : {}} transition={{ duration: 0.45 }}
           className="relative mx-auto w-44 rounded-2xl border-2 border-current/30 p-2 pt-4 text-white">
@@ -177,7 +218,7 @@ function PackWhileYouWait({ ideas, packed, setPacked }) {
 }
 
 /** The planning wait: the flight, the stamps, the suitcase, and honest timing. */
-export function JourneyLoader({ steps, busy, title, from, to, subtitle, ideas = [], packed = [], setPacked }) {
+export function JourneyLoader({ steps, busy, title, from, to, subtitle, ideas = [], needs = [], packed = [], setPacked }) {
   const elapsed = useElapsed(busy)
   const done = useMemo(() => steps.filter((s) => s.done && ORDER.includes(s.name)), [steps])
   // Between steps the plane keeps creeping toward the next stamp, so it never looks stuck on a slow step.
@@ -218,7 +259,7 @@ export function JourneyLoader({ steps, busy, title, from, to, subtitle, ideas = 
         {busy && elapsed > 75 && (
           <p className="text-[12.5px] text-ink-400">Taking longer than usual: far-off or less-known places need more map lookups, and the free model is busy at times. Still working.</p>
         )}
-        {setPacked && ideas.length > 0 && <PackWhileYouWait ideas={ideas} packed={packed} setPacked={setPacked} />}
+        {setPacked && (ideas.length > 0 || needs.length > 0) && <PackWhileYouWait needs={needs} ideas={ideas} packed={packed} setPacked={setPacked} />}
       </div>
     </MotionConfig>
   )

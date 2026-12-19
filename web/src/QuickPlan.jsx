@@ -49,12 +49,14 @@ export function usePlanStream() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [wait, setWait] = useState(null) // { until, seconds, message } while waiting for capacity
+  const [packing, setPacking] = useState([]) // the trip's packing list, sent once the forecast is in
   const last = useRef(null)
   const run = async (prompt, choices = {}, onDone = null, tries = 0) => {
     last.current = { prompt, choices, onDone, tries }
     setBusy(true)
     setError(null)
     setWait(null)
+    setPacking([])
     setSteps([{ name: 'understand', detail: 'reading your request…', done: false }])
     const busyOr = (message, seconds) => {
       if (seconds && seconds <= LONGEST_WAIT_S && tries < AUTO_RETRIES) {
@@ -70,6 +72,8 @@ export function usePlanStream() {
             const next = NEXT_STEP[String(ev.step)]
             return [...rest, { name: String(ev.step), detail: String(ev.detail), done: true, ...(ev.origin ? { origin: String(ev.origin) } : {}) }, ...(next ? [{ name: next, detail: '…', done: false }] : [])]
           })
+        } else if (ev.event === 'packing') {
+          setPacking(Array.isArray(ev.items) ? ev.items : [])
         } else if (ev.event === 'done') {
           // A server that doesn't take a budget while planning yet still keeps it: set it on the new trip.
           const t = ev.trip
@@ -100,8 +104,9 @@ export function usePlanStream() {
     setSteps([])
     setError(null)
     setWait(null)
+    setPacking([])
   }
-  return { steps, busy, error, wait, run, reset }
+  return { steps, busy, error, wait, packing, run, reset }
 }
 
 /** Waiting for capacity: a live countdown, and example trips to open meanwhile. */
@@ -229,7 +234,7 @@ export function QuickPlan({ start = null }) {
     return (
       <section className="ui-card rounded-3xl border border-white/[0.07] bg-ink-900/60 p-5 sm:p-7">
         <JourneyLoader steps={plan.steps} busy={plan.busy} title={`${when?.days} days in ${dest?.name}`} from={origin.trim().split(',')[0]} to={dest?.name}
-          subtitle={`${when?.range} · ${partyLabel(party, people)}`} ideas={packIdeas(dest)} packed={packed} setPacked={setPacked} />
+          subtitle={`${when?.range} · ${partyLabel(party, people)}`} ideas={packIdeas(dest)} needs={plan.packing} packed={packed} setPacked={setPacked} />
         <div className="mt-3"><ErrorNote message={plan.error} /></div>
         {!plan.busy && plan.error && (
           <div className="mt-3 flex gap-2">
