@@ -4,17 +4,21 @@
  *   JourneyLoader – while the itinerary is planned (30–60 s): a plane flies the route from where you start to the
  *                   destination, moving with the planner's real progress; each finished step lands as a passport
  *                   stamp carrying its real result ("Jaipur, India", "20 activities across 3 days", "18/20 places
- *                   pinned"); and "pack while you wait": tap what you'll need and it drops into the suitcase. Those
- *                   items go onto the trip's packing list when the trip opens (packingWithPicks).
+ *                   pinned"); and "pack while you wait": once the forecast is in, the trip's packing list drops into an
+ *                   open suitcase, tap anything else you'll need and it flies in too (it goes onto the trip's packing
+ *                   list when the trip opens: packingWithPicks), and when the plan is ready the bag shuts.
  *   CostDraft     – while the guide works out the costs: a receipt prints line by line, with placeholder bars where
  *                   the figures go (no number shows before the real ones arrive).
  *
  * Nothing here is invented: the stamps are the stream's own steps, the elapsed time is real, and when a plan takes
  * longer than usual it says why. Motion follows the reduced-motion setting (MotionConfig reducedMotion="user").
  */
-import { Check, CloudSun, Luggage, Map as MapIcon, MapPin, MessageSquareText, Plane, Route, ScrollText, UtensilsCrossed } from 'lucide-react'
+import {
+  Banknote, BatteryCharging, Bug, Check, CloudSun, Cookie, Footprints, GlassWater, Glasses, Hand, IdCard, Map as MapIcon, MapPin, MessageSquareText,
+  Package, Pill, Plane, PlugZap, Route, ScrollText, ShieldCheck, Shirt, Snowflake, Sparkles, Sun, Ticket, Umbrella, UtensilsCrossed, Waves, Wind,
+} from 'lucide-react'
 import { AnimatePresence, motion, MotionConfig, useMotionValueEvent, useSpring } from 'motion/react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { cardColour } from './skin'
 
 /** The planner's steps, in the order the server sends them (service.plan), as stamps. */
@@ -156,69 +160,201 @@ function Stamp({ stamp, detail, i }) {
   )
 }
 
+// Which icon a packing item gets in the bag (the first match wins; anything else is a parcel).
+const ICONS = [
+  [/sunglass/i, Glasses], [/umbrella|rain/i, Umbrella], [/sunscreen|\bhat\b/i, Sun], [/water bottle/i, GlassWater],
+  [/power bank/i, BatteryCharging], [/charger|adapter/i, PlugZap], [/medic/i, Pill], [/snack|kids/i, Cookie],
+  [/passport|\bid\b/i, IdCard], [/ticket|transfer/i, Ticket], [/insurance/i, ShieldCheck], [/cash/i, Banknote],
+  [/swim/i, Waves], [/shoe|flip-flop|socks/i, Footprints], [/glove/i, Hand], [/warm|thermal|jacket/i, Snowflake],
+  [/mask/i, Wind], [/insect|repellent/i, Bug], [/clothes/i, Shirt], [/lip balm/i, Sparkles],
+]
+export const packIcon = (text) => ICONS.find(([re]) => re.test(text))?.[1] ?? Package
+
 /**
- * The packing list as the planner works it out: once the forecast is in, what the trip needs appears with the reason
- * ("lows of 10°C or less"). Tap anything else you'll need: it flies into the suitcase (a shared layout animation) and
- * goes onto the packing list.
+ * What goes in the bag: the trip's own list (from the forecast) first, then the traveller's picks that it doesn't
+ * already cover, the way the trip's packing list will hold them (packingWithPicks).
  */
-function PackWhileYouWait({ needs: given, ideas, packed, setPacked }) {
+export function bagContents(needs = [], packed = []) {
+  const listed = needs.map((n) => ({ text: n.text, why: n.why, mine: false }))
+  return [...listed, ...packed.filter((p) => !listed.some((n) => covers(n.text, p))).map((text) => ({ text, mine: true }))]
+}
+
+// The case holds 3 rows of 5 tiles (40 px, 44 px apart so each keeps its whole touch area); under 360 px wide, 3 rows of 4.
+const NARROW = '(max-width: 359px)'
+const watchNarrow = (fn) => {
+  const m = window.matchMedia(NARROW)
+  m.addEventListener('change', fn)
+  return () => m.removeEventListener('change', fn)
+}
+const useNarrow = () => useSyncExternalStore(watchNarrow, () => window.matchMedia(NARROW).matches, () => false)
+const TILT = [-6, 4, -3, 7, -5, 3, -7, 5, -2, 6, -4, 2, -6, 4, -3]
+const SHELL = { background: 'linear-gradient(135deg, var(--pa-1), var(--pa-2) 55%, var(--pa-3))' }
+const LINING = { background: 'color-mix(in oklab, var(--pa-2) 9%, var(--color-ink-950, #0b0d14))' }
+
+/**
+ * The suitcase, open while the trip is planned: the trip's list drops in as tiles once the forecast is in, and a tapped
+ * idea flies from its chip into the bag (a shared layout animation; tap it again to take it out). When the plan is
+ * ready the lid swings shut, the zip runs round and a "Packed" stamp lands. The tag carries the destination and how
+ * full the bag is.
+ */
+function Suitcase({ items, closed, to, onTakeOut }) {
+  const cols = useNarrow() ? 4 : 5
+  const SLOTS = cols * 3
+  const over = items.length > SLOTS
+  const shown = over ? items.slice(0, SLOTS - 1) : items
+  const place = String(to ?? '').split(',')[0].trim()
+  const W = cols * 44 + 28, H = 158 // 5 px of shell and 11 px of lining round the tiles
+  return (
+    <div className="relative mx-auto select-none pt-[86px] pb-20" style={{ width: W, perspective: '900px', perspectiveOrigin: '50% 30%' }}>
+      {/* once the lid is shut, where it stood: a passport stamp */}
+      <AnimatePresence>
+        {closed && (
+          <motion.div initial={{ opacity: 0, scale: 1.8, rotate: -18 }} animate={{ opacity: 1, scale: 1, rotate: -5 }} transition={{ type: 'spring', stiffness: 480, damping: 15, delay: 1.1 }}
+            className="sn-stamp absolute inset-x-8 top-3 rounded-xl px-3 py-2 text-center" style={cardColour(2)}>
+            <p className="flex items-center justify-center gap-1.5 text-[10.5px] font-bold tracking-[0.14em] uppercase"><Check className="size-3.5" /> Packed</p>
+            <p className="mt-0.5 text-[12px] font-medium opacity-90">{items.length} thing{items.length === 1 ? '' : 's'}{place ? ` for ${place}` : ''}</p>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <div className="relative" style={{ height: H, transformStyle: 'preserve-3d' }}>
+        {/* the base: a shell rim round the lining, the tiles inside */}
+        <div className="absolute inset-0 rounded-[18px] p-[5px] shadow-lg shadow-black/20" style={SHELL}>
+          <div className="relative h-full rounded-[14px]" style={LINING}>
+            <ul className="relative grid content-start gap-1 p-[11px]" style={{ gridTemplateColumns: `repeat(${cols}, 40px)` }} aria-label="In your bag">
+              <AnimatePresence initial={false}>
+                {shown.map((item, i) => {
+                  const Icon = packIcon(item.text)
+                  const tile = 'grid size-10 place-items-center rounded-lg shadow-sm shadow-black/20'
+                  return item.mine ? (
+                    <motion.li key={item.text} layoutId={`pack-${item.text}`} style={{ rotate: TILT[i % TILT.length] }}>
+                      <button type="button" onClick={() => onTakeOut(item.text)} disabled={closed} aria-label={`Take ${item.text} out`} title={`${item.text} (tap to take it out)`}
+                        className={`${tile} tap ring-2 ring-white/70 ring-offset-1 ring-offset-transparent`} style={cardColour(i)}>
+                        <Icon className="size-[18px]" aria-hidden />
+                      </button>
+                    </motion.li>
+                  ) : (
+                    <motion.li key={item.text} title={item.why ? `${item.text}: ${item.why}` : item.text}
+                      initial={{ opacity: 0, y: -46, scale: 1.25, rotate: TILT[i % TILT.length] - 30 }} animate={{ opacity: 1, y: 0, scale: 1, rotate: TILT[i % TILT.length] }}
+                      exit={{ opacity: 0, scale: 0.6 }} transition={{ type: 'spring', stiffness: 380, damping: 17, delay: Math.min(i, 8) * 0.09 }}
+                      className={tile} style={cardColour(i)}>
+                      <Icon className="size-[18px]" aria-hidden />
+                      <span className="sr-only">{item.text}</span>
+                    </motion.li>
+                  )
+                })}
+                {over && <li key="more" className="grid size-10 place-items-center rounded-lg border border-dashed border-white/25 text-[12px] font-semibold text-white">+{items.length - shown.length}</li>}
+              </AnimatePresence>
+            </ul>
+            {!items.length && <p className="absolute inset-0 grid place-items-center text-[12px] text-ink-400">Your bag is open</p>}
+          </div>
+        </div>
+        {/* the lid, hinged on the base's top edge: propped open, then it swings over and shuts */}
+        <motion.div className="absolute inset-x-0 bottom-full origin-bottom" style={{ height: H, transformStyle: 'preserve-3d' }}
+          initial={false} animate={{ rotateX: closed ? -180 : 56 }} transition={{ type: 'spring', stiffness: 60, damping: 13, mass: 1.2 }} aria-hidden>
+          <div className="absolute inset-0 rounded-[18px] p-[5px]" style={{ ...SHELL, backfaceVisibility: 'hidden' }}>
+            <div className="relative h-full rounded-[14px]" style={LINING}>
+              <div className="absolute inset-x-4 top-4 bottom-8 rounded-xl border-2 border-dashed border-white/15 bg-[repeating-linear-gradient(45deg,transparent_0_6px,rgb(255_255_255/0.04)_6px_7px)]" />
+              <p className="absolute inset-x-0 bottom-2 text-center text-[10px] font-bold tracking-[0.2em] text-white/40 uppercase">{place ? `Packing for ${place}` : 'Packing'}</p>
+            </div>
+          </div>
+          <div className="absolute inset-0 overflow-hidden rounded-[18px]" style={{ ...SHELL, backfaceVisibility: 'hidden', transform: 'rotateX(180deg)' }}>
+            {[0.22, 0.4, 0.6, 0.78].map((x) => <span key={x} className="absolute inset-y-3 w-[3px] rounded-full" style={{ left: `${x * 100}%`, background: 'rgb(0 0 0 / 0.1)' }} />)}
+            <span className="absolute inset-x-0 top-0 h-1/2" style={{ background: 'linear-gradient(to bottom, rgb(255 255 255 / 0.28), transparent)' }} />
+          </div>
+        </motion.div>
+        {/* the zip, once it's shut */}
+        {closed && (
+          <svg viewBox={`0 0 ${W} ${H}`} className="pointer-events-none absolute inset-0" aria-hidden>
+            <motion.rect x="9" y="9" width={W - 18} height={H - 18} rx="16" fill="none" stroke="white" strokeOpacity="0.85" strokeWidth="2.5" strokeDasharray="1 4" strokeLinecap="round"
+              initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.9, delay: 0.55, ease: 'easeInOut' }} />
+            <motion.g initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.4 }}>
+              <rect x={W / 2 - 4} y="2" width="8" height="15" rx="3" fill="white" />
+              <circle cx={W / 2} cy="13" r="1.6" fill="var(--pa-3)" />
+            </motion.g>
+          </svg>
+        )}
+      </div>
+      {/* the handle, and the tag swinging from it */}
+      <span className="absolute left-1/2 h-4 w-16 -translate-x-1/2 rounded-b-xl border-[5px] border-t-0" style={{ top: 86 + H, borderColor: 'var(--pa-3)' }} aria-hidden />
+      <motion.div className="absolute origin-top" style={{ top: 86 + H + 12, left: 'calc(50% - 30px)' }}
+        animate={{ rotate: closed ? [0, 14, -9, 5, 0] : [-4, 4] }} transition={closed ? { duration: 1.6, delay: 0.4 } : { duration: 2.4, repeat: Infinity, repeatType: 'mirror', ease: 'easeInOut' }}>
+        <span className="mx-auto block h-2.5 w-0.5 rounded-full opacity-70" style={{ background: 'var(--pa-3)' }} aria-hidden />
+        <div className="w-[104px] rounded-md px-2 py-1.5 shadow-md shadow-black/20" style={cardColour(0)}>
+          <p className="truncate text-[11px] font-black tracking-[0.12em] uppercase">{place || 'Your trip'}</p>
+          <div className="mt-1 h-1 overflow-hidden rounded-full bg-black/15" role="meter" aria-label="How full the bag is" aria-valuemin={0} aria-valuemax={SLOTS} aria-valuenow={Math.min(items.length, SLOTS)}>
+            <motion.div className="h-full rounded-full bg-current" initial={false} animate={{ width: `${Math.min(1, items.length / SLOTS) * 100}%` }} transition={{ type: 'spring', stiffness: 120, damping: 20 }} />
+          </div>
+          <p className="mt-0.5 text-[10px] font-semibold opacity-80 tabular-nums">{items.length ? `${items.length} packed` : 'empty'}</p>
+        </div>
+      </motion.div>
+    </div>
+  )
+}
+
+/**
+ * The packing list as the planner works it out: once the forecast is in, what the trip needs drops into the suitcase
+ * and is listed with the reason ("lows of 10°C or less"). Tap anything else you'll need: it flies into the bag and goes
+ * onto the packing list. When the plan is ready the bag shuts.
+ */
+function PackWhileYouWait({ needs: given, ideas, packed, setPacked, to, closed }) {
   const toggle = (item) => setPacked((p) => (p.includes(item) ? p.filter((x) => x !== item) : [...p, item]))
   const { needs, extras } = packChoices(given, ideas)
   const reasoned = needs.filter((n) => n.why)
   const basics = needs.filter((n) => !n.why)
+  const left = extras.filter((x) => !packed.includes(x))
   return (
     <div className="rounded-2xl border border-white/[0.07] p-4">
       <p className="text-[13.5px] font-semibold text-white">Pack while you wait</p>
       <p className="text-[12px] text-ink-400">
-        {needs.length ? 'Your packing list, from the forecast and who’s going. Tap anything else you’ll need.' : 'Tap what you’ll need; it goes onto this trip’s packing list.'}
+        {closed ? 'All packed: everything in the bag is on this trip’s packing list.'
+          : needs.length ? 'Your packing list, from the forecast and who’s going. Tap anything else you’ll need.' : 'Tap what you’ll need; it goes onto this trip’s packing list.'}
       </p>
-      {needs.length > 0 && (
-        <ul className="mt-3 grid gap-1.5 sm:grid-cols-2" aria-label="On your packing list">
-          {reasoned.map((n, i) => (
-            <motion.li key={n.text} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }}
-              className="flex items-start gap-2 rounded-xl bg-white/[0.04] px-3 py-2">
-              <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-400" aria-hidden />
-              <span className="min-w-0 text-[12.5px] leading-snug text-white">{n.text}<span className="block text-[11.5px] text-ink-400">{n.why}</span></span>
-            </motion.li>
-          ))}
-          {basics.length > 0 && (
-            <motion.li initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: reasoned.length * 0.08 }}
-              className="flex items-start gap-2 px-3 py-1 text-[11.5px] leading-snug text-ink-400 sm:col-span-2">
-              <Check className="mt-0.5 size-3.5 shrink-0" aria-hidden /> <span>And the essentials: {basics.map((n) => n.text).join(', ')}</span>
-            </motion.li>
+      <div className="mt-3 grid gap-x-6 gap-y-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start">
+        <Suitcase items={bagContents(needs, packed)} closed={closed} to={to} onTakeOut={toggle} />
+        <div className="min-w-0 space-y-3">
+          {needs.length > 0 && (
+            <ul className="grid gap-1.5" aria-label="On your packing list">
+              {reasoned.map((n, i) => {
+                const Icon = packIcon(n.text)
+                return (
+                  <motion.li key={n.text} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.09 }}
+                    className="flex items-start gap-2.5 rounded-xl bg-white/[0.04] px-3 py-2">
+                    <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md" style={cardColour(i)} aria-hidden><Icon className="size-3.5" /></span>
+                    <span className="min-w-0 text-[12.5px] leading-snug text-white">{n.text}<span className="block text-[11.5px] text-ink-400">{n.why}</span></span>
+                  </motion.li>
+                )
+              })}
+              {basics.length > 0 && (
+                <motion.li initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: reasoned.length * 0.09 }}
+                  className="flex items-start gap-2 px-3 py-1 text-[11.5px] leading-snug text-ink-400">
+                  <Check className="mt-0.5 size-3.5 shrink-0" aria-hidden /> <span>And the essentials: {basics.map((n) => n.text).join(', ')}</span>
+                </motion.li>
+              )}
+            </ul>
           )}
-        </ul>
-      )}
-      <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-        <ul className="flex flex-wrap gap-1.5">
-          {extras.filter((x) => !packed.includes(x)).map((item) => (
-            <motion.li key={item} layoutId={`pack-${item}`}>
-              <button type="button" onClick={() => toggle(item)} className="chip">{item}</button>
-            </motion.li>
-          ))}
-          {extras.every((x) => packed.includes(x)) && <li className="text-[12px] text-ink-400">All packed. Nice.</li>}
-        </ul>
-        <motion.div key={packed.length} initial={{ rotate: 0 }} animate={packed.length ? { rotate: [0, -4, 3, 0], y: [0, -3, 0] } : {}} transition={{ duration: 0.45 }}
-          className="relative mx-auto w-44 rounded-2xl border-2 border-current/30 p-2 pt-4 text-white">
-          <span className="absolute -top-2.5 left-1/2 h-3 w-12 -translate-x-1/2 rounded-t-lg border-2 border-b-0 border-current/30" aria-hidden />
-          <p className="flex items-center justify-center gap-1 text-[11px] font-semibold opacity-70"><Luggage className="size-3.5" /> {packed.length ? `${packed.length} packed` : 'Your bag'}</p>
-          <ul className="mt-1.5 flex min-h-10 flex-wrap justify-center gap-1">
-            {packed.map((item) => (
-              <motion.li key={item} layoutId={`pack-${item}`}>
-                <button type="button" onClick={() => toggle(item)} className="pc-chip !px-2 !py-0.5 text-[11px]" title="Take it out">
-                  <Check className="size-3" /> {item}
-                </button>
-              </motion.li>
-            ))}
-          </ul>
-        </motion.div>
+          {!closed && extras.length > 0 && (
+            <div>
+              <p className="mb-1.5 text-[11.5px] font-semibold text-ink-400">{left.length ? 'Add to your bag' : 'All in the bag. Nice.'}</p>
+              <ul className="flex flex-wrap gap-x-1.5 gap-y-2">
+                {left.map((item) => {
+                  const Icon = packIcon(item)
+                  return (
+                    <motion.li key={item} layoutId={`pack-${item}`}>
+                      <button type="button" onClick={() => toggle(item)} className="chip"><Icon className="size-3.5" aria-hidden /> {item}</button>
+                    </motion.li>
+                  )
+                })}
+              </ul>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )
 }
 
 /** The planning wait: the flight, the stamps, the suitcase, and honest timing. */
-export function JourneyLoader({ steps, busy, title, from, to, subtitle, ideas = [], needs = [], packed = [], setPacked }) {
+export function JourneyLoader({ steps, busy, failed = false, title, from, to, subtitle, ideas = [], needs = [], packed = [], setPacked }) {
   const elapsed = useElapsed(busy)
   const done = useMemo(() => steps.filter((s) => s.done && ORDER.includes(s.name)), [steps])
   // Between steps the plane keeps creeping toward the next stamp, so it never looks stuck on a slow step.
@@ -226,6 +362,8 @@ export function JourneyLoader({ steps, busy, title, from, to, subtitle, ideas = 
   const creep = busy ? (1 - Math.exp(-sinceLast / 14)) * 0.85 : 1
   const progress = Math.min(1, (done.length + (done.length < ORDER.length ? creep : 0)) / ORDER.length)
   const latest = done.at(-1)
+  // Every step is in and the plan is ready: the suitcase shuts (not when planning failed).
+  const ready = !busy && !failed && done.length === ORDER.length
   // Once the place is on the map, the route ends where the trip really goes ("Pakistan" → "Islamabad").
   const placed = (done.find((s) => s.name === 'geocode')?.detail ?? '').split(/[,(;]/)[0].trim()
   // Planning takes a minute or two: bring the progress into view as it starts (the Plan button is further down).
@@ -259,7 +397,7 @@ export function JourneyLoader({ steps, busy, title, from, to, subtitle, ideas = 
         {busy && elapsed > 75 && (
           <p className="text-[12.5px] text-ink-400">Taking longer than usual: far-off or less-known places need more map lookups, and the free model is busy at times. Still working.</p>
         )}
-        {setPacked && (ideas.length > 0 || needs.length > 0) && <PackWhileYouWait needs={needs} ideas={ideas} packed={packed} setPacked={setPacked} />}
+        {setPacked && (ideas.length > 0 || needs.length > 0) && <PackWhileYouWait needs={needs} ideas={ideas} packed={packed} setPacked={setPacked} to={placed || to} closed={ready} />}
       </div>
     </MotionConfig>
   )

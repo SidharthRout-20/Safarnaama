@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { packChoices, packIdeas, packingWithPicks } from './Journey'
+import { Footprints, IdCard, Package, Pill, PlugZap, Sun } from 'lucide-react'
+import { bagContents, packChoices, packIcon, packIdeas, packingWithPicks } from './Journey'
 
 describe('pack while you wait', () => {
   it('suggests what this kind of place needs, the passport first when it is abroad', () => {
@@ -41,5 +42,24 @@ describe('pack while you wait', () => {
 
   it('offers the ideas as before when the planner sends no packing list', () => {
     expect(packChoices(undefined, ['Power bank', 'Thermals'])).toEqual({ needs: [], extras: ['Power bank', 'Thermals'] })
+  })
+
+  it('fills the bag with the trip list, then the picks it does not already cover', () => {
+    const needs = [{ text: 'Sunscreen and hat', why: 'highs of 28°C or more' }, { text: 'Personal medication', why: null }]
+    expect(bagContents(needs, ['Sunscreen', 'Swimwear'])).toEqual([
+      { text: 'Sunscreen and hat', why: 'highs of 28°C or more', mine: false },
+      { text: 'Personal medication', why: null, mine: false },
+      { text: 'Swimwear', mine: true },
+    ])
+    expect(bagContents(undefined, ['Gloves'])).toEqual([{ text: 'Gloves', mine: true }])
+  })
+
+  it('gives each packing item an icon, and a parcel to anything it does not know', () => {
+    expect(packIcon('ID / passport and visas')).toBe(IdCard)
+    expect(packIcon('Phone charger and power adapter')).toBe(PlugZap)
+    expect(packIcon("Kids' medication")).toBe(Pill)
+    expect(packIcon('Sunscreen and hat')).toBe(Sun)
+    expect(packIcon('Comfortable walking shoes')).toBe(Footprints)
+    expect(packIcon('A good book')).toBe(Package)
   })
 })
