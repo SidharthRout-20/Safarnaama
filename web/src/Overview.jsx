@@ -5,7 +5,7 @@ import { navigate } from '@appcore/web/router'
 import { appPath } from './base'
 import { errorText } from '@appcore/web/http'
 import { Button, Card, ErrorNote, Spinner } from '@appcore/web/ui'
-import { dateRange, money, nextUp } from './logic'
+import { dateRange, money, nextUp, tripPhase } from './logic'
 
 /**
  * The trip at a glance, above the guide: what's next today, weather warnings and (with `nudge`, until something is
@@ -20,7 +20,7 @@ export function TripGlance({ trip, api, owner, goTab, nudge = true }) {
   const up = nextUp(trip)
   const alerts = trip.days.flatMap((d) => (d.alerts ?? []).map((a) => ({ ...a, day: d.day })))
   const booked = (bookings ?? []).some((b) => b.status !== 'cancelled')
-  const showBook = nudge && owner && bookings !== null && !booked && trip.phase !== 'past'
+  const showBook = nudge && owner && bookings !== null && !booked && tripPhase(trip) !== 'past'
   if (!up && alerts.length === 0 && !showBook) return null
   return (
     <div className="space-y-2">
