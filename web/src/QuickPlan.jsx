@@ -233,7 +233,7 @@ export function QuickPlan({ start = null }) {
   if (plan.busy || plan.steps.length > 0) {
     return (
       <section className="ui-card rounded-3xl border border-white/[0.07] bg-ink-900/60 p-5 sm:p-7">
-        <JourneyLoader steps={plan.steps} busy={plan.busy} title={`${when?.days} days in ${dest?.name}`} from={origin.trim().split(',')[0]} to={dest?.name}
+        <JourneyLoader steps={plan.steps} busy={plan.busy} failed={!!plan.error} title={`${when?.days} days in ${dest?.name}`} from={origin.trim().split(',')[0]} to={dest?.name}
           subtitle={`${when?.range} · ${partyLabel(party, people)}`} ideas={packIdeas(dest)} needs={plan.packing} packed={packed} setPacked={setPacked} />
         <div className="mt-3"><ErrorNote message={plan.error} /></div>
         {!plan.busy && plan.error && (
