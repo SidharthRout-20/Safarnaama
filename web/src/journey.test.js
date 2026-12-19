@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Footprints, IdCard, Package, Pill, PlugZap, Sun } from 'lucide-react'
-import { bagContents, packChoices, packIcon, packIdeas, packingWithPicks } from './Journey'
+import { afterBagShuts, BAG_SHUT_MS, bagContents, packChoices, packIcon, packIdeas, packingWithPicks } from './Journey'
 
 describe('pack while you wait', () => {
   it('suggests what this kind of place needs, the passport first when it is abroad', () => {
@@ -61,5 +61,31 @@ describe('pack while you wait', () => {
     expect(packIcon('Sunscreen and hat')).toBe(Sun)
     expect(packIcon('Comfortable walking shoes')).toBe(Footprints)
     expect(packIcon('A good book')).toBe(Package)
+  })
+
+  it('opens the trip only once the bag has shut, and after the picks are saved if that takes longer', async () => {
+    vi.useFakeTimers()
+    try {
+      let opened = false
+      void afterBagShuts(Promise.resolve('saved')).then(() => { opened = true })
+      await vi.advanceTimersByTimeAsync(BAG_SHUT_MS - 1)
+      expect(opened).toBe(false) // saved at once, but the stamp hasn't been seen yet
+      await vi.advanceTimersByTimeAsync(1)
+      expect(opened).toBe(true)
+
+      let slow = false
+      void afterBagShuts(new Promise((r) => setTimeout(() => r('saved'), BAG_SHUT_MS + 500))).then((v) => { slow = v })
+      await vi.advanceTimersByTimeAsync(BAG_SHUT_MS + 499)
+      expect(slow).toBe(false) // the bag has shut, but the picks are still saving
+      await vi.advanceTimersByTimeAsync(1)
+      expect(slow).toBe('saved')
+
+      let failed = 'not yet'
+      void afterBagShuts(Promise.reject(new Error('offline'))).then((v) => { failed = v })
+      await vi.advanceTimersByTimeAsync(BAG_SHUT_MS)
+      expect(failed).toBe(null) // a failed save still opens the trip
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
