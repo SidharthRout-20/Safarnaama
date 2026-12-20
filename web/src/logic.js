@@ -39,9 +39,33 @@ export function money(amount, currency = 'EUR') {
 export const PHASES = ['active', 'upcoming', 'planning', 'past', 'archived']
 export const PHASE_LABEL = { active: 'Travelling now', upcoming: 'Upcoming', planning: 'Planning (no dates yet)', past: 'Past trips', archived: 'Archived' }
 
-export function groupTrips(trips) {
+/** Where a trip stands by the traveller's own clock. The server's `phase` goes by its UTC date, which in India is still
+ * yesterday until 05:30, so a trip would open as "upcoming" on its first morning. Takes a full trip (dated days) or a
+ * list summary (start and end). */
+export function tripPhase(trip, now = new Date()) {
+  if (trip.status === 'archived' || trip.phase === 'archived') return 'archived'
+  const dates = (Array.isArray(trip.days) ? trip.days.map((d) => d.date) : [trip.start, trip.end]).filter(Boolean).sort()
+  if (!dates.length) return trip.phase ?? 'planning'
+  const today = localDate(now)
+  return today < dates[0] ? 'upcoming' : today > dates.at(-1) ? 'past' : 'active'
+}
+
+/** The guide's sections in the order that matters for where the trip stands. Before it has dates: where to stay
+ * first. Dated: the days, then getting there and what to take. On the road: the days, then money, food and things to
+ * do. After: the days and what was spent. */
+const SECTION_ORDER = {
+  planning: ['stay', 'days', 'eat', 'do', 'around', 'money', 'pack'],
+  upcoming: ['days', 'stay', 'around', 'pack', 'money', 'eat', 'do'],
+  active: ['days', 'money', 'eat', 'do', 'around', 'pack', 'stay'],
+  past: ['days', 'money', 'eat', 'do', 'stay', 'around', 'pack'],
+}
+export const sectionOrder = (phase) => SECTION_ORDER[phase] ?? SECTION_ORDER.planning
+/** The likely-cost meter leads while the trip is being decided; on the road and after, it sits with the money. */
+export const costLeads = (phase) => phase !== 'active' && phase !== 'past'
+
+export function groupTrips(trips, now = new Date()) {
   const groups = Object.fromEntries(PHASES.map((p) => [p, []]))
-  for (const t of trips) (groups[t.phase] ?? groups.planning).push(t)
+  for (const t of trips) (groups[tripPhase(t, now)] ?? groups.planning).push(t)
   groups.upcoming.sort((a, b) => String(a.start).localeCompare(String(b.start)))
   groups.past.sort((a, b) => String(b.end).localeCompare(String(a.end)))
   return PHASES.filter((p) => groups[p].length).map((p) => ({ phase: p, trips: groups[p] }))

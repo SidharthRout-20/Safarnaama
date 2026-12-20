@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { setBase } from './base'
-import { dayPart, endTime, groupByPart, groupTrips, hostOf, money, nextUp, pct, placeToSaved, placeToStop, safeLink, shareUrl, stopsCentre } from './logic'
+import { costLeads, dayPart, endTime, groupByPart, groupTrips, hostOf, money, nextUp, pct, placeToSaved, placeToStop, safeLink, sectionOrder, shareUrl, stopsCentre, tripPhase } from './logic'
 
 describe('TripWeaver itinerary helpers', () => {
   it('groups stops into morning, afternoon and evening, keeping indexes', () => {
@@ -47,9 +47,32 @@ describe('TripWeaver trips and money', () => {
       { id: 2, phase: 'upcoming', start: '2031-01-01' },
       { id: 3, phase: 'upcoming', start: '2030-06-01' },
       { id: 4, phase: 'active' },
-    ])
+    ], new Date(2030, 0, 1))
     expect(g.map((x) => x.phase)).toEqual(['active', 'upcoming', 'past'])
     expect(g[1].trips.map((t) => t.id)).toEqual([3, 2])
+  })
+
+  it("goes by the traveller's own date, not the server's", () => {
+    const trip = { phase: 'upcoming', days: [{ date: '2026-12-20' }, { date: '2026-12-22' }, { date: '2026-12-21' }] }
+    // 01:00 on the first morning in India is still the day before in UTC, so the server says "upcoming".
+    expect(tripPhase(trip, new Date(2026, 11, 20, 1, 0))).toBe('active')
+    expect(tripPhase(trip, new Date(2026, 11, 19, 23, 59))).toBe('upcoming')
+    expect(tripPhase(trip, new Date(2026, 11, 22, 23, 59))).toBe('active')
+    expect(tripPhase(trip, new Date(2026, 11, 23, 0, 0))).toBe('past')
+    expect(tripPhase({ ...trip, status: 'archived' }, new Date(2026, 11, 21))).toBe('archived')
+    expect(tripPhase({ days: [{ date: null }] })).toBe('planning')
+    // A list summary has start and end in place of dated days.
+    expect(tripPhase({ phase: 'past', days: 3, start: '2026-12-20', end: '2026-12-22' }, new Date(2026, 11, 21, 3))).toBe('active')
+    expect(groupTrips([{ id: 1, phase: 'upcoming', start: '2026-12-20', end: '2026-12-22' }], new Date(2026, 11, 20, 1))[0].phase).toBe('active')
+  })
+
+  it('orders the guide for where the trip stands', () => {
+    const all = sectionOrder('planning').toSorted()
+    for (const p of ['planning', 'upcoming', 'active', 'past', 'archived']) expect(sectionOrder(p).toSorted()).toEqual(all)
+    expect(sectionOrder('planning')[0]).toBe('stay')
+    expect(sectionOrder('active').slice(0, 2)).toEqual(['days', 'money'])
+    expect(sectionOrder('archived')).toEqual(sectionOrder('planning'))
+    expect([costLeads('planning'), costLeads('upcoming'), costLeads('active'), costLeads('past')]).toEqual([true, true, false, false])
   })
 
   it('formats money and percentages', () => {

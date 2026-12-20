@@ -19,7 +19,7 @@ import { Documents } from './Documents'
 import { Explore } from './Explore'
 import { Feedback } from './Feedback'
 import { forecastFreshness } from './freshness'
-import { dateRange, endTime, groupByPart, groupTrips, isMoment, PHASE_LABEL, safeLink, shareUrl } from './logic'
+import { dateRange, endTime, groupByPart, groupTrips, isMoment, PHASE_LABEL, safeLink, shareUrl, tripPhase } from './logic'
 import { appPath, getBase, setBase } from './base'
 import { Summary, TripGlance } from './Overview'
 import './styles/safarnama.css'
@@ -478,6 +478,7 @@ function TripScreen({ trip, api, personal, offline, error, setError, note, setNo
   const owner = trip.role === 'owner'
   const member = trip.role === 'member'
   const example = trip.role === 'example'
+  const phase = tripPhase(trip) // the traveller's own date, not the server's UTC one
   const money = useMoney(api, trip)
   const onSpent = () => {
     void money.reload()
@@ -525,7 +526,7 @@ function TripScreen({ trip, api, personal, offline, error, setError, note, setNo
           {owner && <button type="button" className={btn} title="Create a new share link (the old one stops working)" onClick={() => void api.rotateShare().then((t) => { keep(t); setNote('New share link created; the old one no longer works.') })}><RefreshCw className="size-3.5" /><span className="sr-only sm:not-sr-only">New link</span></button>}
           {example ? <button type="button" className={btn} onClick={() => void copy()}><Wand2 className="size-3.5" /> Plan my own trip</button>
             : !owner && <button type="button" className={btn} onClick={() => void copy()}><Copy className="size-3.5" /> Save a copy</button>}
-          {owner && trip.status !== 'archived' && trip.phase === 'past' && <button type="button" className={btn} onClick={() => void api.update({ status: 'archived' }).then(keep)}>Archive</button>}
+          {owner && trip.status !== 'archived' && phase === 'past' && <button type="button" className={btn} onClick={() => void api.update({ status: 'archived' }).then(keep)}>Archive</button>}
           {owner && trip.status === 'archived' && <button type="button" className={btn} onClick={() => void api.update({ status: 'planning' }).then(keep)}>Unarchive</button>}
         </>}
       />
@@ -537,11 +538,11 @@ function TripScreen({ trip, api, personal, offline, error, setError, note, setNo
           This is a real plan Safarnaama made for “{trip.example?.prompt}”, saved so you can look around without waiting. Costs are typical prices, not quotes. <button type="button" className="tap font-semibold text-white underline-offset-2 hover:underline" onClick={() => void copy()}>Plan your own →</button>
         </p>
       )}
-      {!example && trip.phase !== 'past' && <OutsideDates trip={trip} api={api} owner={owner && !offline} keep={keep} setNote={setNote} />}
-      {!example && trip.phase !== 'past' && <Disruptions trip={trip} api={api} owner={owner} keep={keep} setNote={setNote} />}
-      {owner && trip.phase === 'past' && <Summary trip={trip} api={api} />}
+      {!example && phase !== 'past' && <OutsideDates trip={trip} api={api} owner={owner && !offline} keep={keep} setNote={setNote} />}
+      {!example && phase !== 'past' && <Disruptions trip={trip} api={api} owner={owner} keep={keep} setNote={setNote} />}
+      {owner && phase === 'past' && <Summary trip={trip} api={api} />}
       <TripGlance trip={trip} api={api} owner={owner} goTab={() => toBookings()} nudge={false} />
-      <Guidebook trip={trip} api={api} owner={owner} member={member} keep={keep} setNote={setNote}
+      <Guidebook trip={trip} api={api} owner={owner} member={member} keep={keep} setNote={setNote} phase={phase}
         slots={{
           editor: <Itinerary trip={trip} api={api} owner={owner} keep={keep} setNote={setNote} setError={setError} onBook={toBookings} setPins={setPins} simple />,
           explore: (
