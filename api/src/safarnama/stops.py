@@ -32,6 +32,9 @@ _PLACELESS = re.compile(
     r"|.*\b(?:taxi|cab|uber|ola|grab|rickshaw|tuk-?tuk|shuttle|bus|train|flight|ferry|transfer|drive)\s+"
     r"(?:to|back|from|ride to)\b"
     r"|(?:return|airport)\s+(?:taxi|cab|transfer)\b"
+    # a meal somewhere in a town or area, not at a named place: "Lunch in Bhuj", "Seafood dinner in Malé"
+    # ("Lunch at Chotiwala" names a place and stays one)
+    r"|(?:\w+\s+){0,2}(?:breakfast|brunch|lunch|dinner|supper|meal)\s+in\s+[^,()]*$"
     r")",
     re.I,
 )
@@ -131,7 +134,26 @@ def related(found: str | None, *names: str | None, town: str = "") -> bool:
     place or the activity's name (the town's own name doesn't count). Rejects "a railway line near the rapids"."""
     got = set(_words(found or ""))
     skip = _KIND_WORDS | _DOING_WORDS | _PLACE_TYPES | set(_words(town))
-    return any(w in got for n in names for w in _words(n or "") if w not in skip and len(w) >= 3)
+    if any(w in got for n in names for w in _words(n or "") if w not in skip and len(w) >= 3):
+        return True
+    return any(_whole_name(got, n, set(_words(town))) for n in names)
+
+
+_JOINERS = {"a", "an", "and", "at", "by", "of", "the", "in", "on"}
+
+
+def _whole_name(got: set[str], name: str | None, town: set[str]) -> bool:
+    """The map's answer carries the stop's whole name, for names made only of the town and a kind of place ("Fort
+    Kochi", "Leh Palace", "Kandy Lake"), or of words too short or common to count alone ("Om Beach", "City Palace").
+    One kind word alone needs the town in the answer too: "Gokarna Beach" is not whichever beach the map has."""
+    words = [w for w in _words(bare_name(name or "")) if w not in _JOINERS]
+    rest = [w for w in words if w not in town]
+    if not rest or not all(w in got for w in rest):
+        return False
+    if len(rest) >= 2:
+        return True
+    in_town = [w for w in words if w in town]
+    return bool(in_town) and all(w in got for w in in_town)
 
 
 def place_queries(name: str, place_query: str | None, city: str) -> list[str]:

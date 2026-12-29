@@ -173,3 +173,26 @@ def test_a_plan_cut_off_after_some_days_asks_only_for_the_missing_days(settings)
     trip = events[-1][1]["trip"]
     assert [(d["day"], d["theme"]) for d in trip["days"]] == [(1, "Old town"), (2, "Belém")]
     assert len(prompts) == 2 and "Now plan ONLY days 2" in prompts[1]
+
+
+def test_a_place_named_only_by_its_town_and_kind_still_finds_its_pin():
+    """Recorded runs left "Fort Kochi", "Leh Palace" and "Kandy Lake" unpinned although the map answered with exactly
+    that name: the town's name and the kind word were skipped, leaving nothing to compare. The whole name counts."""
+    from safarnama.stops import related
+
+    for found, name, town in [("Fort Kochi", "Fort Kochi", "Kochi"), ("City Palace", "City Palace, Jaipur", "Jaipur"),
+                              ("Leh Palace", "Visit Leh Palace", "Leh"), ("Kandy Lake", "Kandy Lake", "Kandy"),
+                              ("Hampi Bazaar", "Hampi Bazaar", "Hampi"), ("Om Beach", "Om Beach", "Gokarna"),
+                              ("Sunset Point", "Sunset Point", "Mount Abu")]:  # fmt: skip
+        assert related(found, name, town=town), (name, found)
+    for found, name, town in [("Kudle Beach", "Gokarna Beach", "Gokarna"), ("Kochi Railway Station", "Fort Kochi", "Kochi"),
+                              ("Palace Road", "Leh Palace", "Leh"), ("Jaipur", "City Palace, Jaipur", "Jaipur"),
+                              ("Hotel Palace", "Ubud Palace", "Ubud"), ("Beach", "Om Beach", "Gokarna")]:  # fmt: skip
+        assert not related(found, name, town=town), (name, found)
+
+
+def test_a_meal_somewhere_in_town_is_part_of_the_day_not_a_place():
+    from safarnama.stops import placeless
+
+    assert placeless("Lunch in Bhuj") and placeless("Seafood dinner in Malé") and placeless("Dinner in Malé")
+    assert not placeless("Lunch at Chotiwala") and not placeless("Lunchbox Cafe")
